@@ -137,7 +137,9 @@ EXPECTED: dict[str, dict[str, str]] = {
         # netplan, so only the host key moves. `mail` is what `check-mail-relay`,
         # `check-mail-sso` and `check-stalwart-oidc-cache` read, by address rather than
         # by host, which is why the check was the only thing that noticed.
-        "atheniq": "192.168.1.59",
+        # `atheniq` (`.59`) left this host again on 2026-11-29: `incus list` on `.51` does
+        # not name it and `i5` runs it at the same address, so the row is in the `i5`
+        # block. Only the host key moved — the address is pinned in its own netplan.
         # `auvik` (`.72`) is **not** a row any more (2026-11-14). The container is
         # STOPPED with `boot.autostart: false` and nothing dials `.72` — none of the
         # edge's proxy_host blocks names it — so the row was asserting an address the
@@ -147,7 +149,7 @@ EXPECTED: dict[str, dict[str, str]] = {
         # container is started again.
         # Moved from i2 on 2026-10-30 (stopped, copied, started, then deleted there).
         # Each keeps the address pinned in its own netplan, so only the host key moved.
-        "genesis": "192.168.1.66",
+        # `genesis` (`.66`) moved on to `i3` on 2026-11-29; its row is in the `i3` block.
         "mail": "192.168.1.15",
         "ontrak": "192.168.1.21",
         # `regcache` (.79) and `rizzaura` (.62) are **not** rows here any more. Both
@@ -185,30 +187,34 @@ EXPECTED: dict[str, dict[str, str]] = {
     # the container is there. The address is pinned in its own netplan, so only the host
     # key moves — the same shape as `atheniq` and `mail` above.
     "i2": {
-        # These eight run on `i2` and the table still filed them under `i1`, where the check
-        # reported each one "not present" (`atlas`, `genie-preview`, `nas`) or warned that a
-        # container it could see was in no row (`blueprint`, `clearpath`, `regcache`,
-        # `rizzaura`, `sage`). The addresses are unchanged — each is pinned in its own
-        # netplan — so only the host key moves, as it did for `atheniq` and `mail` before.
-        "atlas": "192.168.1.90",
-        "blueprint": "192.168.1.76",
+        # Re-read on 2026-11-29: `auth`, `genie-preview`, `nas`, `regcache` and `subscribe`
+        # run here. `atlas` and `monarch` are in the `i5` block, `blueprint` in `i3`,
+        # `rizzaura` in `i3`; each keeps the address pinned in its own netplan, so only
+        # the host key moved — the same rule as `atheniq` and `mail` above.
+        # `auth` (`.127`) runs here and no row named it, so the check warned about a
+        # container that was behaving (`i2 auth: running and not in the table`).
+        "auth": "192.168.1.127",
         # `coolify` (`.85`) **left this block on 2026-11-20**: the panel was live-migrated
         # to `i3` (1.99 GB over `incus move`, which is why the panel went dark for half an
-        # hour) and answers from there, so the row lives in the `i3` block below. Filed
+        # hour) and answers from there; it moved on to `i5` on 2026-11-29 and the row with it. Filed
         # here it reports `i2 coolify: not present`, and two rows for one address publish
         # the same `address_latency` series twice — the duplicate the `regcache`/
         # `rizzaura` note above describes. The stopped copy left on this host is the
         # rollback and belongs in no row, same as `onyx-retired`.
-        "clearpath": "192.168.1.83",
-        # `copilotkit` (`.114`) went back to `i3` on 2026-11-21, so the row lives there;
+        # `clearpath` (`.83`) **left this table on 2026-11-29**. `incus list` on all five
+        # hosts names no container called `clearpath`, the address has no ARP entry and no
+        # DNS name, and the service the A record dials is served by the `coolify` stack on
+        # `i5` (`clearpath.innotel.site` -> `192.168.1.85:4010`). The row asserted an
+        # address nothing owns, so `check-address-latency.py`, which dials every row, kept
+        # failing on it — the `auvik`/`monitor`/`www` shape above. Re-add the row with an
+        # address the day a container is placed there again.
+        # `copilotkit` (`.114`) went back to `i3` on 2026-11-21 and on to `i4` on 2026-11-29;
         # filed here it reported `i2 copilotkit: not present` while the running container
         # sat in no row at all. The address never moved — it is pinned in the container's
         # netplan — so only the host key changes, as it did for `atheniq` and `mail`.
         "genie-preview": "192.168.1.24",
-        "monarch": "192.168.1.56",
         "nas": "192.168.1.89",
         "regcache": "192.168.1.79",
-        "rizzaura": "192.168.1.62",
         # `sage` (`.94`) left this block on 2026-11-21: `incus list` on `.53` reports it
         # RUNNING there and the `i2` copy is gone, so filed here it reports
         # `i2 sage: not present` while the running container sits in no row. The row is in
@@ -235,13 +241,19 @@ EXPECTED: dict[str, dict[str, str]] = {
     # running container sat in no row at all — the same false alarm in both directions
     # this table's own notes describe for `onyx`.
     "i3": {
-        # `copilotkit` (`.114`) returned here from `i2` on 2026-11-21; `incus list` on
-        # `.53` reports it RUNNING at that address. It is the third move of this row
-        # between the two hosts, and the address is unchanged each time because it is
-        # pinned in the container's own netplan — only the host key follows the container.
-        "copilotkit": "192.168.1.114",
+        # Re-read on 2026-11-29: `apps` (`.124`), `blueprint` (`.76`), `distro` (`.61`),
+        # `genesis` (`.66`), `haproxy` (`.126`), `magnate` (`.57`), `rizzaura` (`.62`) and
+        # `sage` (`.94`) run here. `copilotkit` (`.114`) left for `i4`, and `coolify`
+        # (`.85`) and `signara` (`.44`) for `i5`; each keeps the address pinned in its own
+        # netplan, so only the host key moved. `apps` and `haproxy` had no row at all, so
+        # the check warned about two healthy containers whose addresses were in no table.
+        "apps": "192.168.1.124",
+        "blueprint": "192.168.1.76",
         "distro": "192.168.1.61",
+        "genesis": "192.168.1.66",
+        "haproxy": "192.168.1.126",
         "magnate": "192.168.1.57",
+        "rizzaura": "192.168.1.62",
         # `sage` (`.94`) moved here from `i2` on 2026-11-21. It listens on 443 inside the
         # container, but `.94` did not answer from the edge at the time of the move, so
         # `sage.innotel.tech` is a dead door until its NIC is routed from this host — a
@@ -263,7 +275,8 @@ EXPECTED: dict[str, dict[str, str]] = {
         # the rollback, which is why the name appears on two hosts and only one is a row.
         # This dict must hold **no** `onyx` row: filed here it reported `i3 onyx: not
         # present` on every run while the running container was in no row at all.
-        # `coolify` (`.85`) is a row here (2026-11-20), and the check is what asked for it:
+        # `coolify` (`.85`) was a row here from 2026-11-20 to 2026-11-29, when the panel
+        # moved on to `i5` and took its row with it. The check is what asked for it:
         # it reported `i3 coolify: running and not in the table` while a stopped copy sat
         # in `i2`'s list. The deploy panel was live-migrated off `i2` that evening — 1.99 GB
         # over `incus move`, which is why the panel went dark for half an hour and every
@@ -277,8 +290,6 @@ EXPECTED: dict[str, dict[str, str]] = {
         # dials every row, reddened the same run that noticed the absence. Same shape as
         # `auvik`, `capstone`, `monitor`, `www`, `telno` and `ontrak-tix-db`: re-add the row
         # with the address the day something is placed there.
-        "coolify": "192.168.1.85",
-        "signara": "192.168.1.44",
     },
     "i4": {
         # Created 2026-11-15: the Tix database left host Docker for a capped container
@@ -295,13 +306,15 @@ EXPECTED: dict[str, dict[str, str]] = {
         # evening, because the edge needs more RAM than this host had free with them
         # running; their stopped copies remain here as the rollback.
         "proxy": "192.168.1.71",
+        # `copilotkit` (`.114`) moved here from `i3` on 2026-11-29: `incus list` on `.54`
+        # reports it RUNNING and the `i3` copy is gone. Address unchanged, as always.
+        "copilotkit": "192.168.1.114",
         # `telno` (`.95`) is **not a row** any more (2026-11-17). `incus list` on all four
         # hosts shows no `telno` instance at all — `i4` carries `telno-turn` (`.96`) and
         # `telno-restore-check`, and the check reported `i4 telno: not present` on every
         # run. The row asserted an address nothing owns, which is the same shape as
         # `auvik`, `capstone`, `monitor` and `www` above. Re-add it with the address the
         # day telno runs again.
-        "telno-turn": "192.168.1.96",
         # `terminal` (`.22`) is back (2026-11-18): the web terminal is `termix` on `:8080`,
         # with `guacd` (`:4822`), `zapit` (`:5150`) and `zapit-landing` (`:8081`) in the
         # same container. It had been STOPPED through the 2026-11-15 rebalance, so this
@@ -312,6 +325,23 @@ EXPECTED: dict[str, dict[str, str]] = {
         # said "re-add it the day the terminal runs again", and that day was not noticed.
         "terminal": "192.168.1.22",
         "vpn": "192.168.1.43",
+    },
+    # `i5` (`192.168.1.55`) is a host the checks read since 2026-11-29: `incus list`
+    # there names six running containers, and until it was added every one of their rows
+    # reported `not present` against whichever host it had left. The addresses are
+    # unchanged — each is pinned in its own netplan — so only the host key moved, the
+    # same shape as `atheniq` and `mail` before them.
+    "i5": {
+        "atheniq": "192.168.1.59",
+        "atlas": "192.168.1.90",
+        # `coolify` (`.85`) is here rather than `i3` since 2026-11-29: the panel moved
+        # again, and filed under `i3` it reported `not present` while the panel served the
+        # estate from this host. The address follows the container; the row follows the
+        # address.
+        "coolify": "192.168.1.85",
+        "monarch": "192.168.1.56",
+        "signara": "192.168.1.44",
+        "telno-turn": "192.168.1.96",
     },
 }
 
@@ -333,6 +363,11 @@ HOSTS: dict[str, str] = {
     "i2": "root@192.168.1.52",
     "i3": "root@192.168.1.53",
     "i4": "root@192.168.1.54",
+    # `i5` (`192.168.1.55`) joined on 2026-11-29. `incus list` there names six running
+    # containers and no check read the host, so every row for them reported `not present`
+    # against whichever host they had left. A host the estate runs containers on is a
+    # host every check reads — the same gap the `i4` note above describes.
+    "i5": "root@192.168.1.55",
 }
 
 #: host → container → {env var: address it must have}. Rule 2, for the stacks whose whole
@@ -377,7 +412,9 @@ ROLES: dict[str, str] = {
     "192.168.1.73": "Vaultwarden + Linkwarden + Meilisearch",
     "192.168.1.76": "blueprint",
     "192.168.1.79": "regcache",
-    "192.168.1.83": "Clearpath (`app.denovocredit.com`)",
+    "192.168.1.124": "apps",
+    "192.168.1.126": "haproxy",
+    "192.168.1.127": "auth",
     "192.168.1.89": "the NAS desktop (`nas.innotel.us`)",
     "192.168.1.94": "sage",
     "192.168.1.95": "telno",

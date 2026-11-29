@@ -78,6 +78,11 @@ HOSTS: dict[str, str] = {
     # host joins here the day it has an address.
     "i3": "root@192.168.1.53",
     "i4": "root@192.168.1.54",
+    # `i5` (`192.168.1.55`) joined on 2026-11-29. `incus list` there names six running
+    # containers and no check read the host, so every row for them reported `not present`
+    # against whichever host they had left. A host the estate runs containers on is a
+    # host every check reads — the same gap the `i4` note above describes.
+    "i5": "root@192.168.1.55",
 }
 
 #: How to test the key path in `--check`: the user config is bypassed (`-F /dev/null`) so

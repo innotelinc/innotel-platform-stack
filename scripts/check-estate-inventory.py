@@ -72,6 +72,11 @@ HOSTS: dict[str, str] = {
     "i2": "root@192.168.1.52",
     "i3": "root@192.168.1.53",
     "i4": "root@192.168.1.54",
+    # `i5` (`192.168.1.55`) joined on 2026-11-29. `incus list` there names six running
+    # containers and no check read the host, so every row for them reported `not present`
+    # against whichever host they had left. A host the estate runs containers on is a
+    # host every check reads — the same gap the `i4` note above describes.
+    "i5": "root@192.168.1.55",
 }
 
 #: address → name, derived from HOSTS, so the two cannot drift.
@@ -96,6 +101,8 @@ POOLS: dict[str, set[str]] = {
     # zpool (`source=incus/tank`), not a second disk.
     "i3": {"incus", "tank"},
     "i4": {"default", "tank"},
+    # `incus` (zfs) is the only pool `incus storage list` names on `.55`.
+    "i5": {"incus"},
 }
 
 #: Hosts whose absence is a warning rather than an exit 2. Empty: when `i4` was the
@@ -109,6 +116,7 @@ ROLE: dict[str, str] = {
     "i2": "estate (blueprint, clearpath, monarch, nas, regcache, rizzaura, sage)",
     "i3": "estate (took six containers on 2026-11-15: signara, magnate, distro, pi, subscribe, copilotkit)",
     "i4": "estate (terminal, vault, vpn, sage, telno — bridged on br-lan)",
+    "i5": "estate (atheniq, atlas, coolify, monarch, signara, telno-turn)",
 }
 
 
