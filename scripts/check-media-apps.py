@@ -48,7 +48,7 @@ then restart the container. **Do not delete the file instead**: the app regenera
 with a *new* API key, and Jellyseerr keeps its own copy pointing at the old one — a dead
 request path that looks like nothing at all in either app's UI.
 
-Run it where the container lives (`monarch`, on `i2`):
+Run it where the container lives (`monarch`, on `i5`):
 
     ./scripts/check-media-apps.py
     ./scripts/check-media-apps.py --prom ${TEXTFILE_DIR}/estate-check-media-apps.prom
@@ -72,9 +72,11 @@ from estate_check import Audit, Finding, read_host, write_prom  # noqa: E402
 
 CHECK = "media_apps"
 
-#: Where the media estate lives: the `monarch` container, on `i2`.
-HOST = "i2"
-TARGET = "root@192.168.1.52"
+#: Where the media estate lives: the `monarch` container, on `i5` since the 2026-11-28
+#: rebalance. It had been read on `i2`, which no longer runs it, so the check failed with
+#: "could not read a host" rather than reading a single app.
+HOST = "i5"
+TARGET = "root@192.168.1.55"
 CONTAINER = "monarch"
 
 #: Every app a request crosses, in the order it crosses them, each with the reason it is
