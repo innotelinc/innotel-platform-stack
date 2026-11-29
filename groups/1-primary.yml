@@ -545,7 +545,8 @@ services:
         exec redis-server \
           --requirepass "$$SSO_SESSION_REDIS_PASSWORD" \
           --save "" \
-          --appendonly no \
+          --appendonly yes \
+          --appendfsync everysec \
           --maxmemory-policy noeviction
     # Published on the host's loopback and docker0 gateway only — never the LAN
     # address. The edge's own gateway reaches it by service name (they share a
@@ -565,6 +566,8 @@ services:
     # unless an operator opts in), and it stays password-protected by
     # SSO_SESSION_REDIS_PASSWORD. Set it to this host's LAN IP.
     - "${SSO_SESSION_REDIS_LAN_BIND:-127.0.0.1}:${SSO_SESSION_REDIS_PORT:-16380}:6379"
+    volumes:
+      - cerulean-sso-sessions-data:/data
 
 
   cerulean-npm-db:   # from npm (profiles: "npm")
@@ -1648,6 +1651,7 @@ services:
 
 
 volumes:
+  cerulean-sso-sessions-data:
   tutor-cms-data:
   tutor-lms-data:
   tutor-meilisearch:

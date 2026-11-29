@@ -56,6 +56,7 @@
 
 services:
   omniroute:
+    init: true
     image: ${OMNIROUTE_IMAGE:-diegosouzapw/omniroute:latest}
     container_name: omniroute
     restart: unless-stopped
@@ -105,6 +106,7 @@ services:
       - omniroute-data:/app/data
 
   gateway-sso:
+    init: true
     # Pinned by tag, not digest: unlike the autoheal container this one holds no
     # Docker socket, so a bad upstream release cannot restart anything — it can
     # only fail closed behind the edge. `-alpine` specifically, because the
@@ -224,8 +226,12 @@ services:
   # The session store. Neither the browser nor the edge sees it: the proxy writes
   # the session here and hands the browser one opaque id, which is what keeps the
   # callback's response header small enough for the edge to pass. Sessions are the
-  # only thing in it and losing them costs a re-login, so there is no volume.
+  # only thing in it, but losing them is not free: every open tab is bounced back
+  # through the IdP (silently, while the 30-day Authentik session holds), and a
+  # restart during a login burst fails those logins. So the store appends to a
+  # named volume instead of living in RAM only.
   gateway-sso-sessions:
+    init: true
     image: redis:7-alpine
     container_name: gateway-sso-sessions
     restart: unless-stopped
@@ -250,10 +256,14 @@ services:
         exec redis-server \
           --requirepass "$$GATEWAY_SSO_REDIS_PASSWORD" \
           --save "" \
-          --appendonly no \
+          --appendonly yes \
+          --appendfsync everysec \
           --maxmemory-policy noeviction
     # noeviction on purpose: an LRU policy on a session store would silently log
     # people out under memory pressure, which is worse than failing to write.
+    # The AOF directory lives on the volume, so a recreate does not start empty.
+    volumes:
+      - gateway-sso-sessions-data:/data
     ports:
       - "127.0.0.1:${GATEWAY_SSO_REDIS_PORT:-16379}:6379"
     healthcheck:
@@ -272,3 +282,5 @@ volumes:
   # nothing. `scripts/omniroute-vault-backup.py` backs it up.
   omniroute-data:
     name: innotel-gateway_omniroute-data
+  gateway-sso-sessions-data:
+    name: innotel-gateway_gateway-sso-sessions-data
