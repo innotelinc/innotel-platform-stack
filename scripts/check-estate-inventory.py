@@ -90,17 +90,20 @@ POOLS: dict[str, set[str]] = {
     # here. A pool that exists and is unnamed is exactly what this check is for — it caught
     # the move mid-flight, which is why the row is recorded rather than the pool hidden.
     "i1": {"incus", "tank"},
-    # `fast` (dir) holds every container; `incus` (dir) is an empty leftover: 0 volumes,
-    # and no profile or instance names it (measured 2026-11-18). It is recorded rather than
-    # deleted because deleting a pool is the operator's call, and an unrecorded pool is
-    # exactly the drift this check exists to report — not the check's job to tidy away.
-    "i2": {"fast", "incus"},
+    # `i2` was rebuilt on 2026-11-28, and the two pools the old row recorded went
+    # with it: `fast` and `incus` no longer exist there. The only pool
+    # `incus storage list` names is `tank` (dir, on the 455 G root, 9 users — the five
+    # containers plus the profiles). Measured 2026-11-29.
+    "i2": {"tank"},
     # `incus` (zfs, 362 G) holds the container rootfs; `tank` was created on 2026-11-15
     # because `onyx` mounts a custom volume named `tank/onyx-data` and a container's device
     # is validated against the pool's name, not its size. It is a dataset of the same
     # zpool (`source=incus/tank`), not a second disk.
     "i3": {"incus", "tank"},
-    "i4": {"default", "tank"},
+    # The same rebuild, the same result: `default` is gone, and `tank` (dir, 7 users —
+    # four containers plus the profiles) is the only pool on this host. Measured
+    # 2026-11-29.
+    "i4": {"tank"},
     # `incus` (zfs) is the only pool `incus storage list` names on `.55`.
     "i5": {"incus"},
 }
@@ -112,10 +115,10 @@ OPTIONAL: set[str] = set()
 
 #: What each host is for. Reported, so a finding says what the host is.
 ROLE: dict[str, str] = {
-    "i1": "estate (edge — every address is dialled here; mail, media, apps)",
-    "i2": "estate (blueprint, clearpath, monarch, nas, regcache, rizzaura, sage)",
-    "i3": "estate (took six containers on 2026-11-15: signara, magnate, distro, pi, subscribe, copilotkit)",
-    "i4": "estate (terminal, vault, vpn, sage, telno — bridged on br-lan)",
+    "i1": "estate (mail, ontrak, onyx, vault, workloads)",
+    "i2": "estate (auth, genie-preview, nas, regcache, subscribe)",
+    "i3": "estate (apps, blueprint, distro, genesis, haproxy, magnate, rizzaura, sage)",
+    "i4": "estate (copilotkit, proxy, terminal, vpn)",
     "i5": "estate (atheniq, atlas, coolify, monarch, signara, telno-turn)",
 }
 

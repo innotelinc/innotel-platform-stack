@@ -36,8 +36,15 @@ inv = _load()
 #: The 192.168.1.53 (`i3`) remote was removed on 2026-11-02 with the host and restored on
 #: 2026-11-15 when the host returned: a trusted host the inventory does not name is a
 #: failure, and so is a host the inventory names but no one trusts. `192.168.1.52` (`i2`)
-#: left on 2026-11-16 when the host was decommissioned.
-ALL_KNOWN_REMOTES = ["192.168.1.51", "192.168.1.52", "192.168.1.53", "192.168.1.54"]
+#: `192.168.1.55` (`i5`) joined on 2026-11-29, and `i2` is live again (rebuilt on
+#: 2026-11-28), so both are trusted addresses like the rest.
+ALL_KNOWN_REMOTES = [
+    "192.168.1.51",
+    "192.168.1.52",
+    "192.168.1.53",
+    "192.168.1.54",
+    "192.168.1.55",
+]
 
 
 def views(overrides=None):
@@ -76,9 +83,10 @@ class InventoryCase(unittest.TestCase):
         self.assertIn("192.168.1.99", result.failures[0].message)
 
     def test_a_storage_pool_the_inventory_does_not_name_is_a_failure(self):
-        # A pool appeared on a host beside the one it is allowed to have. (`i2`, this case's
-        # original host, was decommissioned on 2026-11-16, so the case reads on `i4`.)
-        result = inv.audit(views({"i4": inv.HostView("i4", remotes=ALL_KNOWN_REMOTES, pools=["default", "tank", "scratch"])}))
+        # A pool appeared on a host beside the one it is allowed to have. The case reads on
+        # `i4` because `incus storage list` there names exactly one pool (`tank`), so
+        # `scratch` is the only name it can report.
+        result = inv.audit(views({"i4": inv.HostView("i4", remotes=ALL_KNOWN_REMOTES, pools=["tank", "scratch"])}))
         self.assertFalse(result.ok)
         self.assertEqual([f.code for f in result.failures], ["unknown_pool"])
         self.assertIn("scratch", result.failures[0].message)
@@ -103,7 +111,7 @@ class InventoryCase(unittest.TestCase):
 
     def test_an_unknown_pool_anywhere_still_fails(self):
         # A pool on the promoted host is a failure like any other, not a bench detail.
-        result = inv.audit(views({"i4": inv.HostView("i4", remotes=ALL_KNOWN_REMOTES, pools=["default", "tank", "scratch"])}))
+        result = inv.audit(views({"i4": inv.HostView("i4", remotes=ALL_KNOWN_REMOTES, pools=["tank", "scratch"])}))
         self.assertFalse(result.ok)
         self.assertEqual([f.code for f in result.failures], ["unknown_pool"])
         self.assertIn("scratch", result.failures[0].message)

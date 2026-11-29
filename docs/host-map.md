@@ -1,32 +1,49 @@
 # Host map — the addresses that answer
 
-Verified live on **2026-11-07** over SSH to each address, with the `proxy` row corrected on
-**2026-11-14** (it was listed on `i1`; `incus list` there has no such instance, and the edge, its
-vault and `ntfy` all run in that container). **`i2` was recovered on 2026-11-15 and is parked**: it booted with its eight instances, three
-pools and six Docker stacks intact, so nothing on it was lost, but every instance is stopped with
-`boot.autostart=false` while its addresses are served from `i3` and `i4`
-(`docs/estate-rebalance-2026-11-15.md` §19). **`i2` rejoined on 2026-11-17**: it was never empty — it carries
-nine instances including `monarch` (the whole media estate) and the metrics stack — so leaving it parked meant a
-reboot took the media estate offline with nothing announcing it. All nine now carry `boot.autostart=true`, each
-after its LAN address was checked against the other three hosts and found unique (the hazard §19 describes was
-two instances of one address, not two instances of one name: `atlas`, `blueprint`, `clearpath`, `regcache`,
-`rizzaura` and `sage` exist on `i1`/`i4` too, at *different* addresses). This page records where
-each product actually runs, because a placement written in a roadmap is only worth
-what a login to that host confirms.
+Verified live on **2026-11-29** over SSH to each address, by reading `incus list` and
+`incus storage list` on the host that owns each container. The estate is **five Incus
+hosts**: `i5` (`.55`) runs six containers, `i2` and `i4` were rebuilt on 2026-11-28 (which
+is why neither has its old pools any more — `check-estate-inventory.py` records the pools
+each host actually has), and `monarch`, `coolify` and `signara` no longer live where the
+previous version of this page said they did. This page records where each product actually
+runs, because a placement written in a roadmap is only worth what a login to that host
+confirms.
 
 | Address | Hostname | Kind | What runs there | Verified |
 |---|---|---|---|---|
-| `192.168.1.51` | `i1` | Incus host (bare metal) | `ontrak` container: the OnTrak family, 28 containers running (23 with healthchecks green) — `training` on `:3000`, the control-plane `app` on `:3002`, Genie on `:3400`. Other estate containers sit on the same host. | `incus exec ontrak` |
-| `192.168.1.52` | `i2` | Incus host (QEMU guest on `pm3`) | **Rejoined the estate on 2026-11-17** after being parked since 2026-11-15. Nine instances, all `boot.autostart=true` and all running: `monarch` `.56` (the 36-container media stack and the `innotel-metrics` Prometheus/Grafana the alert rules run on), `nas` `.89`, `atlas` `.90`, `blueprint` `.76`, `clearpath` `.83`, `genie-preview` `.24`, `regcache` `.79`, `rizzaura` `.62`, `subscribe` `.58`. (`sage` is on `i3`; the nine-instance count here had kept a copy that is no longer on this host.) Its six host-Docker stacks (`christ*`, `scif-*`) were never stopped. `/` is the estate's tightest filesystem and cannot be grown from inside the guest — there is no free LVM extent (§11.5 of the rebalance page). | `incus list`, `incus config get <name> boot.autostart` |
-| `192.168.1.53` | `i3` | Incus host (bare metal) | **Reinstalled with Ubuntu 26.04.1 on 2026-11-15 and returned to the estate** after being retired on 2026-11-02. Incus 6.0.5, pool `incus` (zfs, 362 G on a dedicated LV), `incusbr0` 10.105.132.1/24. **It carries `coolify` `.85` (moved here 2026-11-20), plus `distro` `.61`, `magnate` `.57`, `signara` `.44`, `sage` `.94` and `copilotkit` `.114`** at unchanged addresses — `distro`/`magnate`/`signara` carry `boot.autostart: true` since 2026-11-25, because the host's reboot on 2026-11-22 had left all three `STOPPED` with autostart `false`, so `.44`'s Alertmanager and every NPM target behind `.44`/`.57`/`.61` were dark until they were started; `sage` and `copilotkit` are the only copies of their names (both on this host since 2026-11-21, `copilotkit` started by its owner on 2026-11-25) and both were given `boot.autostart: true` that evening; `pi` `.70` was removed by its owner on 2026-11-20, so no row and no address assert it (`subscribe` `.58` went back to `i2` on 2026-11-18 — the earlier note that `copilotkit` did too was wrong, and `check-container-addresses` already records `copilotkit` and `sage` here) — plus a LAN bridge **`br0`** (took over `enp2s0`, same MAC `10:78:d2:9a:0d:52`) and a `tank` pool (`source=incus/tank`) that `onyx`'s device needs. `ontrak-winpack-build` is still a STOPPED Windows build VM (`docs/estate-rebalance-2026-11-15.md` §12.2); `onyx` left this host on 2026-11-17 — it is `onyx-retired` here, and the live container runs on `i1` with its USB disk (see the `.60` row). | `incus storage list`, `zpool list`, `incus list` |
-| `192.168.1.22` | `terminal` | container on **`i4`** | **The web terminal**: `termix` (`ghcr.io/lukegus/termix:26.11.1`) on **`:8080`**, plus `guacd` (`:4822`), `zapit` (`:5150`) and `zapit-landing` (`:8081`) in the same container. It stayed STOPPED through the 2026-11-15 rebalance and came back, but its row and its vhost had both been removed while it was down — so it ran healthy while `terminal.innotel.us` resolved to the edge and answered `TLS alert, unrecognized name`. Fixed 2026-11-18: NPM host 375 → `192.168.1.22:8080`, websockets on, Let's Encrypt cert, `ssl_forced`. | `incus exec terminal -- docker ps`, `https://terminal.innotel.us/` |
-| `192.168.1.68` | `ontrak-tix-db` | container on **`i4`** | **The live OnTrak Tix database**: `ontrak_tix` 3 884 MB, `Ticket` 5 000 479 / `Message` 2 400 948 / `User` 60 000. Moved off `i4`'s host Docker on 2026-11-15 into a capped Incus container (`1 GiB`, `1 vCPU`, `swap=0`, `security.nesting=true` because Docker runs inside it). The host-Docker original is stopped, not deleted, and its volume is intact. | `psql` over `.68:5432`, `incus config show` |
-| `192.168.1.60` | `onyx` | container on **`i1`** | **The estate's object store, returned to `i1` on 2026-11-17** with the USB disk it passes through as `/dev/sdc` (btrfs, label `main-pool`) — `i1` is the only host that disk is attached to now. It owns the `tank` pool's `onyx-data` volume at `/mnt/onyx`; `signara-backups/authentik/` mirrors land on `:2091` and the storage console answers on `:2080`, gated by `onyx-sso`. `boot.autostart` stays `false`: the `main-pool-usb` device is `required: "false"`, so starting without the disk would come up serving nothing. The copy minted a new MAC, so `volatile.eth0.hwaddr` was set back to `10:66:6a:60:d4:9d` to keep the address. | `incus list`, `incus exec onyx` |
-| `192.168.1.56` | `monarch` | container on `i2` | 36 containers: project `monarch` (Monarch landing/health/recs, the media services and 11 `*-sso` oauth2-proxy sidecars) and project `innotel-metrics` (grafana `127.0.0.1:3301`, prometheus, node-exporter). | SSH, `docker ps` |
-| `192.168.1.57` | `magnate` | container on **`i3`** | `magnate` (Next.js, `:3002`) plus its `docker.service`. Reachability to the proxy host is by **SSH tunnels**, the same pattern as `gateway-tunnel.service`: `vault-tunnel.service` forwards `0.0.0.0:8200` to `127.0.0.1:8200` on `.71`, and the app reads `VAULT_ADDR=http://172.18.0.1:8200`. Before 2026-11-21 it pointed at `192.168.1.71:8200`, where Vault publishes only loopback and `172.17.0.1`, so it crash-looped 111 times with `ECONNREFUSED`. | `incus exec magnate -- docker ps`, `systemctl is-active vault-tunnel` |
-| `192.168.1.61` | `distro` | container | project `distro`: `distro-control-plane` on `:20140` (`/health` → 200). | SSH, `docker ps` |
-| `192.168.1.85` | `coolify` | container on **`i3`** | **Moved from `i2` on 2026-11-20** (live `incus move`, 1.99 GB) and answering `.85:8000` there; the stopped copy on `i2` is the rollback. **The panel move did not move the apps on its own**: on 2026-11-21 `i3` was added as deploy target `i3-local` (server record 2, `user=root`, the same key as `i2-local`) and `opencompany` now runs on **i3** at `.53:3001` (NPM 390 → `.53:3001`, `/api/health` **200**; the `i2` copy is gone). It had to move as a **prebuilt image** pulled from a `registry:2` on i3 (`:5000`), because that host cannot finish a Dockerfile build — the BuildKit session dies at `exporting layers` (see `docs/coolify-edge.md`), and `scripts/publish-image-to-i3.sh` now does that push in one command. **The binding constraint on that host is the root LV, not the box**: 98 G at ~80 % while the `incus` zpool beside it holds 332 G idle, which is why ``chatterbox``'s 23.4 GB image still runs on `i2` and why the next step there is moving Docker's store onto the pool.  | **The deploy panel, in a container of its own since 2026-11-18** (it had been the `coolify` compose stack on `i2`'s host Docker, publishing `:8000` on this host's own address). `coollabsio/coolify:4.7.5` + `coolify-db` (postgres:15-alpine) + `coolify-redis`, `security.nesting=true`, 2 vCPU / 4 GiB. Its `instance_settings.fqdn` is `https://deploy.innotel.us`, which NPM row 342 serves with websockets and forced SSL; `:113:8000` is only the webhook forwarder in `workloads`, repointed here. Database and `/data` were moved across, verified row for row (1 project, 3 applications, 2 servers, 1 user). | `incus exec coolify -- docker ps`, `https://deploy.innotel.us/login` |
-| `192.168.1.71` | `proxy` | container on **`i4`** (moved from `i2` 2026-11-15, `estate-rebalance` §15) | containers: `cerulean`, `npm-edge` (project `proxy`, profile `npm`), `innotel-gateway` (omniroute + gateway-sso + redis), `innotel-metrics`, `ntfy`, `orion-sso`, `orion-locker-sso`, `innotel-deploy`. `ntfy` is host-networked and answers on **`:2586`** (`:8080` on this address is nginx — see `docs/estate-alerts-ntfy.md`). | SSH, `docker ps` |
+| `192.168.1.51` | `i1` | Incus host (bare metal, 4c / 14.9 GiB; ZFS `tank` + `incus`) | Five containers: `mail` `.15`, `ontrak` `.21`, `onyx` `.60`, `vault` `.73`, `workloads` `.113`. Its root filesystem is the tightest in the estate (~63 % of 98 G). | `incus list`, `incus storage list` |
+| `192.168.1.15` | `mail` | container on `i1` | `bulwark` (webmail) in Docker, plus the mail host's own listeners. | `incus exec mail -- docker ps` |
+| `192.168.1.21` | `ontrak` | container on `i1` | The OnTrak family, 27 containers: portal, family app/training/sync-api, Genie on `:3400`, family sentinel and Guacamole. | `incus exec ontrak -- docker ps` |
+| `192.168.1.60` | `onyx` | container on `i1` | The estate's object store (`onyx-platform`: objectstore, api, appd, davd, storaged, backupd), with the USB `main-pool` disk; console `:2080`, backup mirror `:2091`. | `incus exec onyx -- docker ps` |
+| `192.168.1.73` | `vault` | container on `i1` | Vaultwarden, Linkwarden (with its postgres and meilisearch), the atheniq console and registrar SSO. | `incus exec vault -- docker ps` |
+| `192.168.1.113` | `workloads` | container on `i1` | `mintmark-web`. | `incus exec workloads -- docker ps` |
+| `192.168.1.52` | `i2` | Incus host (4c / 26.8 GiB; one `dir` pool, `tank`, on the 455 G root) | **Rebuilt on 2026-11-28.** Five containers — `auth` `.127`, `genie-preview` `.24`, `nas` `.89`, `regcache` `.79`, `subscribe` `.58` — and 29 host-Docker containers. | `incus list`, `incus storage list` |
+| `192.168.1.127` | `auth` | container on `i2` | Authentik — server, worker, postgres, redis. The estate's IdP: `auth.innotel.us`, outpost `:9000`. | `incus exec auth -- docker ps` |
+| `192.168.1.24` | `genie-preview` | container on `i2` | `ontrak-preview`'s Genie build. | `incus exec genie-preview -- docker ps` |
+| `192.168.1.89` | `nas` | container on `i2` | The SMB/NAS host: smbd on `:139`/`:445`, HTTP `:80`, `:8099`; no Docker workloads. | `ss -ltn`, `systemctl is-active smbd` |
+| `192.168.1.79` | `regcache` | container on `i2` | `registry` — the estate's image registry. | `incus exec regcache -- docker ps` |
+| `192.168.1.58` | `subscribe` | container on `i2` | `subscribe-portal`. | `incus exec subscribe -- docker ps` |
+| `192.168.1.53` | `i3` | Incus host (bare metal, 4c / 15 GiB; ZFS `incus` 362 G + `tank`) | Eight containers: `apps` `.124`, `blueprint` `.76`, `distro` `.61`, `genesis` `.66`, `haproxy` `.126`, `magnate` `.57`, `rizzaura` `.62`, `sage` `.94`. | `incus list`, `incus storage list` |
+| `192.168.1.124` | `apps` | container on `i3` | Empty: no Docker workloads, and no listener beyond systemd-resolved. Its address was DHCP until 2026-11-29 and is now pinned in `/etc/netplan/10-lxc.yaml`. | `ss -ltn`, `ip -4 addr` |
+| `192.168.1.76` | `blueprint` | container on `i3` | The `blueprint` app on `:8787`. | `ss -ltn` |
+| `192.168.1.61` | `distro` | container on `i3` | `distro-control-plane` on `:20140` (`/health` → 200). | `incus exec distro -- docker ps` |
+| `192.168.1.66` | `genesis` | container on `i3` | `genesis`. | `incus exec genesis -- docker ps` |
+| `192.168.1.126` | `haproxy` | container on `i3` | The estate's haproxy: `:80` plus stats on `:8404`. | `ss -ltn` |
+| `192.168.1.57` | `magnate` | container on `i3` | `magnate` (Next.js, `:3002`) with its `vault-tunnel` to the proxy host. | `incus exec magnate -- docker ps`, `systemctl is-active vault-tunnel` |
+| `192.168.1.62` | `rizzaura` | container on `i3` | `rizz-community`, `rizz-admin`, `rizz-rankings`, `rizz-api` and `rizz-app`. | `incus exec rizzaura -- docker ps` |
+| `192.168.1.94` | `sage` | container on `i3` | Loopback-only services on `:8880`/`:8881`. | `ss -ltn` |
+| `192.168.1.54` | `i4` | Incus host (4c / 26.8 GiB; one `dir` pool, `tank`) | **Rebuilt on 2026-11-28.** Four containers — `copilotkit` `.114`, `proxy` `.71`, `terminal` `.22`, `vpn` `.43` — and the fleet's spare capacity. | `incus list`, `incus storage list` |
+| `192.168.1.114` | `copilotkit` | container on `i4` | The k3d CopilotKit cluster (moved here from `i5` on 2026-11-28); web `:34283`, api `:33005`. | `incus exec copilotkit -- docker ps` |
+| `192.168.1.71` | `proxy` | container on `i4` | The edge, 19 containers: `cerulean-npm` (with its db and backup UI), Technitium DNS, `cerulean-vault`, `omniroute` behind `gateway-sso`, the metrics stack (Prometheus/Grafana/node-exporter), `ntfy` host-networked on `:2586`, orion SSO and the deploy listener. | `incus exec proxy -- docker ps` |
+| `192.168.1.22` | `terminal` | container on `i4` | `termix` on `:8080`, `guacd` `:4822`, `zapit` `:5150`, `zapit-landing` `:8081`. | `incus exec terminal -- docker ps` |
+| `192.168.1.43` | `vpn` | container on `i4` | The WireGuard VPN (`wg0`, 10.7.0.2) with listeners on `:10000`, `:8833` and `:5349`. | `ss -ltn`, `ip -4 addr` |
+| `192.168.1.55` | `i5` | Incus host (bare metal, 8c / 30.3 GiB; ZFS `incus` 1.70 T) | Six containers: `atheniq` `.59`, `atlas` `.90`, `coolify` `.85`, `monarch` `.56`, `signara` `.44`, `telno-turn` `.96`. It is the most committed host in the estate (~75 % of RAM in Incus limits). | `incus list`, `incus storage list` |
+| `192.168.1.59` | `atheniq` | container on `i5` | 22 containers: the tutor LMS and CMS (web and workers), `generation-sso`, and the `atheniq`/`zeus`/`innotel` landings. | `incus exec atheniq -- docker ps` |
+| `192.168.1.90` | `atlas` | container on `i5` | `atlas-gitea` (with its db) and `atlas-convex` (with its dashboard). | `incus exec atlas -- docker ps` |
+| `192.168.1.85` | `coolify` | container on `i5` | The deploy panel — `coolify`, its db, redis, proxy and sentinel, plus the apps it deploys (`f2b-portal`); `https://deploy.innotel.us`, `:8000`. | `incus exec coolify -- docker ps` |
+| `192.168.1.56` | `monarch` | container on `i5` | The media estate, 35 containers: Jellyfin, the *arr stack and their 11 `*-sso` sidecars, clipbucket, homarr and requestrr. | `incus exec monarch -- docker ps` |
+| `192.168.1.44` | `signara` | container on `i5` | `signara` api and frontend with postgres and redis, Alertmanager, the backup unit and its metrics, and a DNS probe. | `incus exec signara -- docker ps` |
+| `192.168.1.96` | `telno-turn` | container on `i5` | The Telno TURN server. | `incus exec telno-turn -- docker ps` |
 
 Every one of these addresses is reached as **root over SSH** with the estate
 credential held in the operator store. The credential itself never belongs in this
@@ -35,7 +52,7 @@ password, so the checker accepts a per-address override.
 
 ## Name resolution
 
-Every command in these docs says `ssh i1`, not `ssh root@192.168.1.51`, so the four
+Every command in these docs says `ssh i1`, not `ssh root@192.168.1.51`, so the five
 names have to resolve on whichever host you are standing on. `hosts/estate-hosts` is
 that block:
 
@@ -44,11 +61,12 @@ that block:
     192.168.1.52 i2
     192.168.1.53 i3
     192.168.1.54 i4
+    192.168.1.55 i5
 
 Append it to `/etc/hosts` on a rebuilt host — it is not something the stack install
-writes, and those four addresses are the whole of it. `i2` stays in the block while
-it is parked: its address still answers, and `i1`…`i4` are the names this page and
-the checks use. A host missing the block fails every name-based `ssh` with
+writes, and those five addresses are the whole of it. Every host is live now: there is
+no parked host left to explain, and `i1`…`i5` are the names this page and the checks
+use. A host missing the block fails every name-based `ssh` with
 `Could not resolve hostname`, which reads like a network outage rather than a missing
 line (`i4` was in exactly that state on 2026-11-17).
 
