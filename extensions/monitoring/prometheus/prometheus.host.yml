@@ -58,3 +58,25 @@ scrape_configs:
       - source_labels: [__name__]
         regex: "innotel_estate_check_.*"
         action: drop
+
+  # i5 (192.168.1.55) — added 2026-11-27. Same shape as node_proxy: the host's
+  # node-exporter plus its own textfile report, written every minute by
+  # i5-health.timer (i5_storage_bytes, i5_incus_instances, i5_docker_containers).
+  - job_name: node_i5
+    static_configs:
+      - targets: ["192.168.1.55:9100"]
+
+  # Fleet hosts added 2026-11-27: node-exporter + the estate_* textfile report
+  # written every minute by host-health.timer on each host.
+  - job_name: node_i1
+    static_configs:
+      - targets: ["192.168.1.51:9100"]
+  - job_name: node_i2
+    static_configs:
+      - targets: ["192.168.1.52:9100"]
+  - job_name: node_i3
+    static_configs:
+      - targets: ["192.168.1.53:9100"]
+  - job_name: node_i4
+    static_configs:
+      - targets: ["192.168.1.54:9100"]

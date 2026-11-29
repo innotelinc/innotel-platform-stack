@@ -1,0 +1,22 @@
+groups:
+  - name: edge-login-proxy
+    rules:
+      - alert: EdgeLoginProxyProbeFailing
+        expr: innotel_edge_probe_ok == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Edge probe {{ $labels.probe }} is not answering what the edge promises"
+          description: >-
+            {{ $labels.url }} answered {{ $value }} (probe {{ $labels.probe }}). A 302 where the
+            app answers 200 means a login proxy is intercepting a machine endpoint; a 200 where
+            the gate answers 302 means the vhost lost its Authentik sign-in gate, which happens
+            when NPM re-renders proxy_host/NN.conf from a row that does not carry the block.
+      - alert: EdgeLoginProxyProbeStale
+        expr: time() - innotel_edge_probe_last_run_timestamp > 1800
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Edge sign-in boundary probes have not run for over 30 minutes"

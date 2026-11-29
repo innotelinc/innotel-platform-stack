@@ -50,6 +50,7 @@
 
 services:
   node-exporter:
+    init: true
     image: ${NODE_EXPORTER_IMAGE:-prom/node-exporter:v1.9.1}
     container_name: metrics-node-exporter
     # node-exporter's textfile collector is where the estate's checks publish;
@@ -94,6 +95,7 @@ services:
     networks: [metrics-net]
 
   prometheus:
+    init: true
     image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.13.3}
     container_name: metrics-prometheus
     # prometheus answers /-/healthy; the image carries busybox wget.
@@ -142,6 +144,7 @@ services:
     networks: [metrics-net]
 
   grafana:
+    init: true
     image: ${GRAFANA_IMAGE:-grafana/grafana:13.2.2}
     container_name: metrics-grafana
     # grafana answers /api/health; the image carries wget.
@@ -163,7 +166,7 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
     ports:
-      - "127.0.0.1:${GRAFANA_PORT:-3301}:3000"   # loopback only; use an SSH tunnel
+      - "${GRAFANA_PORT:-3301}:3000"   # LAN-published: NPM (cerulean-npm) fronts it as grafana.pbx.it.com
     volumes:
       - metrics_grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
