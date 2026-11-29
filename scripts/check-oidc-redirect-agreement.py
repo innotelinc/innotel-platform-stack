@@ -63,7 +63,7 @@ CHECK = "oidc_redirect_agreement"
 
 #: The mount this estate signs in through, and the provider name it does it with.
 ROLE = "auth/oidc/role/operator"
-IDP = "https://auth.cerulean.innotel.us"
+IDP = "https://auth.innotel.us"
 CLIENT_ID = "vault"
 
 #: Where the deployment keeps the Authentik token. Read for one key only, never printed.

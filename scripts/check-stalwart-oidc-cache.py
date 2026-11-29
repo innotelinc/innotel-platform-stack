@@ -92,7 +92,7 @@ BUNDLE_PATH = "/etc/stalwart-oidc/ca-bundle.pem"
 
 #: The document must be for this issuer: Stalwart rejects one that names another exactly
 #: as it rejects a failed fetch, so a wrong document is not a degraded state.
-ISSUER = "https://auth.cerulean.innotel.us/application/o/stalwart-webui/"
+ISSUER = "https://auth.innotel.us/application/o/stalwart-webui/"
 
 #: The proxy refreshes every fifteen minutes. Two missed refreshes are worth a look; four
 #: mean the copy is an hour old and the provider's keys may already have rotated.

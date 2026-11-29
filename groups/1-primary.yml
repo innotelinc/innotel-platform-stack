@@ -143,11 +143,11 @@ services:
       # with `oidc: id token issued by a different provider` -> HTTP 500 on
       # /oauth2/callback (reproduced on v7.8.2).
       OAUTH2_PROXY_SKIP_OIDC_DISCOVERY: "true"
-      OAUTH2_PROXY_OIDC_ISSUER_URL: ${SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/${SSO_APP_SLUG:-innotel-app-gateway}/
-      OAUTH2_PROXY_LOGIN_URL: ${SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/authorize/
-      OAUTH2_PROXY_REDEEM_URL: ${SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/token/
-      OAUTH2_PROXY_PROFILE_URL: ${SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/userinfo/
-      OAUTH2_PROXY_OIDC_JWKS_URL: ${SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/${SSO_APP_SLUG:-innotel-app-gateway}/jwks/
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/${SSO_APP_SLUG:-innotel-app-gateway}/
+      OAUTH2_PROXY_LOGIN_URL: ${SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/authorize/
+      OAUTH2_PROXY_REDEEM_URL: ${SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/token/
+      OAUTH2_PROXY_PROFILE_URL: ${SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/userinfo/
+      OAUTH2_PROXY_OIDC_JWKS_URL: ${SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/${SSO_APP_SLUG:-innotel-app-gateway}/jwks/
       OAUTH2_PROXY_CLIENT_ID: ${SSO_CLIENT_ID:-innotel-app-gateway}
       OAUTH2_PROXY_CLIENT_SECRET: ${SSO_CLIENT_SECRET:-}
       OAUTH2_PROXY_COOKIE_SECRET: ${SSO_COOKIE_SECRET:-}
@@ -312,7 +312,7 @@ services:
       # checkout with no Authentik application still comes up.
       VAULT_OIDC_CLIENT_ID: ${VAULT_OIDC_CLIENT_ID:-vault}
       VAULT_OIDC_CLIENT_SECRET: ${VAULT_OIDC_CLIENT_SECRET:-}
-      VAULT_OIDC_DISCOVERY_URL: ${VAULT_OIDC_DISCOVERY_URL:-https://auth.cerulean.innotel.us/application/o/vault/}
+      VAULT_OIDC_DISCOVERY_URL: ${VAULT_OIDC_DISCOVERY_URL:-https://auth.innotel.us/application/o/vault/}
       VAULT_OIDC_GROUP: ${VAULT_OIDC_GROUP:-cerulean-platform}
       VAULT_OIDC_REDIRECT: ${VAULT_OIDC_REDIRECT:-https://secrets.cerulean.innotel.us/ui/vault/auth/oidc/oidc/callback}
     volumes:
@@ -467,11 +467,11 @@ services:
     command:
       - --provider=oidc
       - --skip-oidc-discovery=true
-      - --oidc-issuer-url=${NPM_SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/${NPM_SSO_APP_SLUG:-npm-edge}/
-      - --login-url=${NPM_SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/authorize/
-      - --redeem-url=${NPM_SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/token/
-      - --profile-url=${NPM_SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/userinfo/
-      - --oidc-jwks-url=${NPM_SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/${NPM_SSO_APP_SLUG:-npm-edge}/jwks/
+      - --oidc-issuer-url=${NPM_SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/${NPM_SSO_APP_SLUG:-npm-edge}/
+      - --login-url=${NPM_SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/authorize/
+      - --redeem-url=${NPM_SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/token/
+      - --profile-url=${NPM_SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/userinfo/
+      - --oidc-jwks-url=${NPM_SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/${NPM_SSO_APP_SLUG:-npm-edge}/jwks/
       - --client-id=${NPM_SSO_CLIENT_ID:-npm-edge}
       - --client-secret=${NPM_SSO_CLIENT_SECRET:-}
       - --cookie-secret=${SSO_COOKIE_SECRET:-}

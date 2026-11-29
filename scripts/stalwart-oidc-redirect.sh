@@ -10,7 +10,7 @@
 #     itself instead of reading /etc/hosts.
 # Everything else in the container is untouched.
 set -u
-UPSTREAM=auth.cerulean.innotel.us
+UPSTREAM=auth.innotel.us
 PORT=8443
 ACTION=${1:-install}
 

@@ -115,7 +115,7 @@ from estate_check import Audit, Finding, write_prom  # noqa: E402
 
 CHECK = "sso_redirects"
 
-AUTH = "https://auth.cerulean.innotel.us"
+AUTH = "https://auth.innotel.us"
 API = AUTH + "/api/v3"
 NPM_DB = "cerulean-npm-db"
 NPM_CONTAINER = "cerulean-npm"

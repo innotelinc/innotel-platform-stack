@@ -68,7 +68,7 @@ CHECK = "mail_sso"
 #: The public webmail, the identity provider, and the mail server as the estate reaches
 #: it (its own address, not the host it happens to run on).
 WEBMAIL = "https://mail.innotel.us"
-IDP = "https://auth.cerulean.innotel.us"
+IDP = "https://auth.innotel.us"
 STALWART = os.environ.get("STALWART_URL", "http://192.168.1.15:8080")
 
 #: A bearer token Stalwart can never have issued. A healthy server rejects it (401);

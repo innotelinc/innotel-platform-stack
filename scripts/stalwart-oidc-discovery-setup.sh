@@ -45,7 +45,7 @@ probe() {
 # (73.68.203.71, which every public name resolves to) at the local discovery cache on
 # :8443. The rule matches by ADDRESS, so a name this container resolves publicly is
 # answered by the cache instead of the edge, and the cache's leaf says
-# `CN=auth.cerulean.innotel.us` — every check that then verifies `mail.innotel.us` fails on
+# `CN=auth.innotel.us` — every check that then verifies `mail.innotel.us` fails on
 # a name mismatch no certificate can fix. The LAN edge serves each name below with its own
 # SAN, so pinning here sends the lookup somewhere that can answer correctly.
 #
@@ -58,11 +58,11 @@ EDGE=192.168.1.71
 # `auth.innotel.us` is deliberately **not** in this list. It has its own edge certificate
 # (NPM row 37, cert 188, `CN=auth.innotel.us`), and pinning it sends the lookup at a LAN
 # listener that answers the Stalwart OIDC discovery certificate for
-# `auth.cerulean.innotel.us` instead: `sync-mail-identities` then dies on `Hostname
+# `auth.innotel.us` instead: `sync-mail-identities` then dies on `Hostname
 # mismatch, certificate is not valid for \'auth.innotel.us\'` while every other client of
 # the name is fine. Pinned on 2026-11-18 that failure was live; removing the pin made the
 # mirror finish clean (65 mailboxes, 0 missing), so the pin was the defect, not the cure.
-PINNED="mail.innotel.us mailjet.innotel.us admin.mail.innotel.us admin.oasis.innotel.us resend.innotel.us auth.cerulean.innotel.us alerts.innotel.us"
+PINNED="mail.innotel.us mailjet.innotel.us admin.mail.innotel.us admin.oasis.innotel.us resend.innotel.us alerts.innotel.us"
 
 ensure_edge_pins() {
   local name added=0 present=0
@@ -87,7 +87,7 @@ write_private_hosts() {
   [ -d "$ETC" ] || return 0
   cp /etc/hosts "$ETC/hosts"
   grep -q '^127\.0\.0\.1 auth\.cerulean\.innotel\.us$' "$ETC/hosts" \
-    || echo '127.0.0.1 auth.cerulean.innotel.us' >> "$ETC/hosts"
+    || echo '127.0.0.1 auth.innotel.us' >> "$ETC/hosts"
   chmod 0644 "$ETC/hosts"
 }
 
@@ -143,7 +143,7 @@ preflight() {
 
   echo "the pieces"
   upstream=$(sed -n 's/^UPSTREAM=//p' /usr/local/bin/stalwart-oidc-discovery-proxy.py 2>/dev/null | head -1)
-  : "${upstream:=auth.cerulean.innotel.us}"
+  : "${upstream:=auth.innotel.us}"
   san=$(openssl x509 -in "$ETC/tls/server.pem" -noout -ext subjectAltName 2>/dev/null | tr -d '\n' || true)
   case "$san" in
     *"DNS:$upstream"*) say "leaf covers" "$upstream" ;;
@@ -231,14 +231,14 @@ install -d -m 0750 -o root -g oidcproxy "$ETC/tls"
 install -d -m 0750 -o oidcproxy -g oidcproxy "$ETC/cache"
 
 if [ ! -f "$ETC/tls/ca.pem" ]; then
-  echo "generating a local trust anchor for auth.cerulean.innotel.us"
+  echo "generating a local trust anchor for auth.innotel.us"
   openssl req -x509 -newkey rsa:3072 -nodes -days 3650 \
     -keyout "$ETC/tls/ca.key" -out "$ETC/tls/ca.pem" \
     -subj "/CN=Stalwart OIDC local discovery CA" \
     -addext "basicConstraints=critical,CA:TRUE" >/dev/null 2>&1
   openssl req -newkey rsa:2048 -nodes -keyout "$ETC/tls/server.key" \
-    -out "$ETC/tls/server.csr" -subj "/CN=auth.cerulean.innotel.us" >/dev/null 2>&1
-  printf 'subjectAltName=DNS:auth.cerulean.innotel.us\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n' > "$ETC/tls/server.ext"
+    -out "$ETC/tls/server.csr" -subj "/CN=auth.innotel.us" >/dev/null 2>&1
+  printf 'subjectAltName=DNS:auth.innotel.us\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n' > "$ETC/tls/server.ext"
   openssl x509 -req -in "$ETC/tls/server.csr" -CA "$ETC/tls/ca.pem" -CAkey "$ETC/tls/ca.key" \
     -CAcreateserial -out "$ETC/tls/server.pem" -days 3650 -extfile "$ETC/tls/server.ext" >/dev/null 2>&1
   rm -f "$ETC/tls/server.csr" "$ETC/tls/server.ext"
@@ -252,7 +252,7 @@ chmod 0644 "$ETC/ca-bundle.pem"
 # One cached copy, so the very first start has something to serve.
 if [ ! -s "$ETC/cache/discovery.json" ]; then
   curl -s -m 15 -o "$ETC/cache/discovery.json" \
-    https://auth.cerulean.innotel.us/application/o/stalwart-webui/.well-known/openid-configuration
+    https://auth.innotel.us/application/o/stalwart-webui/.well-known/openid-configuration
   chown oidcproxy:oidcproxy "$ETC/cache/discovery.json"
   chmod 0644 "$ETC/cache/discovery.json"
 fi

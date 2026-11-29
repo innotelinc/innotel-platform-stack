@@ -9,7 +9,7 @@ bearer token answering 500 and the webmail's SSO failing *after* a correct
 sign-in (docs/mail-sso-directory-2026-11-06.md). The watchdog restarts Stalwart
 to recover; this removes the dependency that caused it.
 
-The directory's issuer is https://auth.cerulean.innotel.us/application/o/stalwart-webui/
+The directory's issuer is https://auth.innotel.us/application/o/stalwart-webui/
 and this build has no separate discovery-URL setting — it appends
 /.well-known/openid-configuration to the issuer and rejects a document whose
 issuer differs. So the document has to be served *as that hostname*: this
@@ -31,7 +31,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-UPSTREAM = "auth.cerulean.innotel.us"
+UPSTREAM = "auth.innotel.us"
 DOC_PATH = "/application/o/stalwart-webui/.well-known/openid-configuration"
 CACHE = "/etc/stalwart-oidc/cache/discovery.json"
 CERT = "/etc/stalwart-oidc/tls/server.pem"

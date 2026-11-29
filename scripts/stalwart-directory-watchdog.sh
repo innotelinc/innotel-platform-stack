@@ -18,7 +18,7 @@
 set -u
 
 PROBE=http://127.0.0.1:8080/jmap/session
-IDP=https://auth.cerulean.innotel.us/application/o/stalwart-webui/.well-known/openid-configuration
+IDP=https://auth.innotel.us/application/o/stalwart-webui/.well-known/openid-configuration
 STATE=/var/lib/stalwart/.directory-watchdog
 
 code=$(curl -s -o /dev/null -w '%{http_code}' -m 5 \
