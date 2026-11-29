@@ -746,7 +746,7 @@ services:
   authentik-ldap:   # from monarch
     <<: *common-keys
     container_name: authentik-ldap
-    image: ghcr.io/goauthentik/ldap:2026.8.5
+    image: ghcr.io/goauthentik/ldap:2026.8.6
     environment:
       # The public door: NPM terminates TLS for auth.innotel.us on 443 and fronts
       # the core on :9000. Pinning the name to the edge keeps the outpost off a
