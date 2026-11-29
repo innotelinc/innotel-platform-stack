@@ -341,7 +341,7 @@ class RunProbeCase(unittest.TestCase):
             return ""
 
         delivered, evidence, _ = probe.run_probe(
-            am_host="i3", am_target="root@192.168.1.53",
+            am_host="i5", am_target="root@192.168.1.55",
             mail_host="i1", mail_target="root@192.168.1.51",
             wait=0, runner=runner, clock=lambda: 1_760_000_000.0,
             sleeper=lambda _s: None, nonce="x",
@@ -358,7 +358,7 @@ class RunProbeCase(unittest.TestCase):
 
     def test_an_ingest_logged_without_a_sender_beside_its_submission_is_delivered(self):
         delivered, evidence, _ = probe.run_probe(
-            am_host="i3", am_target="root@192.168.1.53",
+            am_host="i5", am_target="root@192.168.1.55",
             mail_host="i1", mail_target="root@192.168.1.51",
             wait=0, runner=self._inline_runner(INLINE_SUBMISSION + INLINE_INGEST),
             clock=lambda: INLINE_START, sleeper=lambda _s: None, nonce="x",
@@ -367,7 +367,7 @@ class RunProbeCase(unittest.TestCase):
 
     def test_an_ingest_logged_without_a_sender_and_no_submission_does_not_count(self):
         delivered, _, _ = probe.run_probe(
-            am_host="i3", am_target="root@192.168.1.53",
+            am_host="i5", am_target="root@192.168.1.55",
             mail_host="i1", mail_target="root@192.168.1.51",
             wait=0, runner=self._inline_runner(INLINE_INGEST),
             clock=lambda: INLINE_START, sleeper=lambda _s: None, nonce="x",
@@ -379,7 +379,7 @@ class RunProbeCase(unittest.TestCase):
         # this probe's: the inline ingest is immediate by construction.
         late = INLINE_INGEST.replace("21:01:09", "21:01:39")
         delivered, _, _ = probe.run_probe(
-            am_host="i3", am_target="root@192.168.1.53",
+            am_host="i5", am_target="root@192.168.1.55",
             mail_host="i1", mail_target="root@192.168.1.51",
             wait=0, runner=self._inline_runner(INLINE_SUBMISSION + late),
             clock=lambda: INLINE_START, sleeper=lambda _s: None, nonce="x",

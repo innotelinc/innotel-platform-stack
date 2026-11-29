@@ -1,4 +1,7 @@
-# Incus container placement — i1 / i2 / i3 / i4 (`i3` rebuilt 2026-11-15)
+# Incus container placement — i1 / i2 / i3 / i4 / i5
+
+The current layout is §*The hosts* and §*What is on each host now*, both measured
+2026-11-29; everything after §*Changes applied 2026-11-29* is the dated change log.
 
 Surveyed 2026-09-27; refreshed 2026-10-01 (a morning survey and an evening
 rebalance), 2026-10-02 (the edge moved onto `i4`) and 2026-10-09 (the edge came back
@@ -938,130 +941,86 @@ The mapping from static rootfs identity to current bind-mount attach status is i
 
 ## The hosts
 
-Values are the 2026-10-01 evening (21:00 EDT) survey, after that move and before the
-2026-10-02 one; `i4` joined as a host on 2026-10-02 and is described in §*The i4 host*
-below, though its container set changed again on 2026-10-09 (§*Changes applied
-2026-10-09*); the current container sets, and the figures for the hosts that changed,
-are in finding 1.
+Measured on **2026-11-29**. `i2` and `i4` were rebuilt on 2026-11-28; `i5` (`.55`) carries
+six containers and is the host every table in `scripts/` now names. The pools below are
+what `incus storage list` reports, and they are what `check-estate-inventory.py` asserts —
+the `fast`/`incus` pair this page recorded for `i2`, and `default` on `i4`, went with the
+rebuild and no longer exist.
 
-| Host | Address | vCPU | RAM | Load at survey | RAM available | Root disk | Pool |
-|---|---|---|---|---|---|---|---|
-| **i1** | `.51` | 4 | 14.9 GiB | 2.73 / 12.27 / 14.55 † | 3.9 GiB | 98 G (14 %) | `incus` (zfs) + `tank` (zfs, 2026-11-17) |
-| **i2** | `.52` | 8 | 13.1 GiB | 0.54 / 0.68 / 0.89 | 4.5 GiB | 23 G (48 %) | `default` (dir) + `fast` (zfs) + `tank` (zfs) |
-| ~~**i3**~~ | ~~`.53`~~ | — | — | — | — | — | **retired 2026-11-02** — containers moved to `i2`; the host no longer answers |
+| Host | Address | vCPU | RAM | Pool | Root disk |
+|---|---|---|---|---|---|
+| **i1** | `.51` | 4 | 14.9 GiB | `incus` (zfs) + `tank` (zfs) | 98 G, 63 % |
+| **i2** | `.52` | 4 | 26.8 GiB | `tank` (dir, on the 455 G root) | 455 G, 24 % |
+| **i3** | `.53` | 4 | 15.0 GiB | `incus` (zfs, 362 G) + `tank` (zfs) | 98 G, 48 % |
+| **i4** | `.54` | 4 | 26.8 GiB | `tank` (dir) | 455 G, 19 % |
+| **i5** | `.55` | 8 | 30.3 GiB | `incus` (zfs, 1.70 T) | 98 G, 19 % |
 
-† i1's load is `monarch`'s media stack, not the move: qbittorrent and the *arr
-apps are the top CPU consumers, and the load stayed up after the copies finished.
-`monarch` is pinned to CPUs 2-3 (finding 5), so this is real work on cores the edge
-does not need — the load is high, but its blast radius is bounded to a pair of
-cores. The pre-move reading was 0.33 / 1.39 / 2.59.`i2` and `i3` used to carry the same `tank` profile set, which is what let the
-`genesis` move work unchanged — but they had diverged, and i2's pool split has since
-been reconciled. On **i2** the `default` and `docker` profiles point at **`main-pool`**:
-a 465 GiB btrfs pool on `/dev/sdc`, added 2026-10-01 beside the older zfs `tank` on
-`/dev/sdb`. `capstone` and `www` moved onto it first; the 2026-10-01 pass found
-`atlas`, `dev`, `genesis` and `rizzaura` still on `tank` — a new container would have
-landed on one pool and four sat on the other — and moved them across, so **i2 is one
-pool again** and `tank` (and its 300 GB `/dev/sdb`) was retired. `i3` is unchanged on
-`tank`. All four are `incus` container hosts, reached over SSH as `root` with the
-estate's incus root password; `i2` runs on pm3 (VM200), `i3` on pm4 (VM200), and i1
-is another guest on the same Proxmox host as i2 — which is why "more vCPUs on pm3"
-is the way i1's CPU would be grown, a decision the evening pass made and declined
-(finding 2). `i4` is a separate small box with no LAN bridge (§*The i4 host*).
-
-### The i4 host (was the bench)
-
-`i4` (`.54`) was a test bench that ran no estate container. On 2026-10-02 it became a
-host: `proxy`, `terminal`, `vault` and `vpn` moved onto it from `i1`, keeping their
-addresses. On 2026-10-09 two of those four left again — `proxy` and `terminal` went back
-to `i1`, and `atheniq` `.59` and `mail` `.15` came the other way — so the four addresses
-the estate dials here are `atheniq`, `mail`, `vault` and `vpn`.
-
-The hardware did not change, and it is the weakest of the four hosts: **2 vCPU,
-~7.7 GiB, `dir`-backed storage (`default`, `tank`), a 153 G root disk**, and — the
-part that matters — an uplink. That uplink is now a **USB Ethernet NIC bridged into
-`br-lan`**, so `bridged` NICs have something to attach to and the containers use them;
-Wi-Fi is disabled. Before 2026-10-09 the uplink was Wi-Fi (`wlp1s0`), which cannot be
-bridged, so containers were `nictype: routed` on it with host proxy ARP and a link-local
-`169.254.0.1` gateway. `dir`
-storage is also why the copied rootfs images are larger here than the ZFS `USED`
-figures they came from — the ZFS number is compressed, the `dir` one is not.
-
-`i4` is in `HOSTS`/`EXPECTED` in `scripts/check-container-addresses.py`, in `HOSTS`
-in `check-container-limits.py` and `check-address-latency.py`, and it is a **required** host
-in `check-estate-inventory.py` (the `OPTIONAL` set is empty now). Its one bench
-container, `lantest`, was retired on 2026-10-02 — the routed pattern is carried by the
-production containers, and a container the address table does not name warns on every
-scheduled run. That is what put `genie-preview` into the table on 2026-10-09. The WiFi hop was **not** the latency problem it first looked
-like: with power save off it answered in ~7 ms (see the 2026-10-02 change log), so the
-2026-10-09 wired uplink was for throughput and reliability rather than latency. The move
-added a place to put the edge, not CPU or RAM to run it on.
-
-The trust the checks depend on is now written down rather than done by hand.
-`scripts/trust-estate-hosts.py`, run on the edge, puts the check key into every host's
-`authorized_keys` and owns a marked block in the edge's `/root/.ssh/config` naming every
-host by address with the check key as its `IdentityFile`; `--check` reports drift without
-changing anything. That is the scripted form of exactly what was missing here — see
-`estate_check.HostUnreadable` for what a missing half looks like from the inside. And the
-reachability and latency are scheduled numbers now: `check-address-latency.py` pings
-every address the estate dials — each host and every container in the address table — one
-ping per sample after an idle gap (so a trained radio cannot hide power save). No reply is
-a failure, and a median at 200 ms is a warning, ~25× the healthy reading and far below the
-100–900 ms the power save produced.
-
-That password is **not written down here** — golden rule 4 (no credential in any
-repo file) applies to documentation as much as to code, and a literal in a doc
-ships in every clone. A provisioning script takes it from the environment or from
-its own gitignored `.env` instead (`ONTRAK_INCUS_PASSWORD` in Ontrak Sync's
-`scripts/setup.sh` is the reference implementation).
+`i4` is still the fleet's spare capacity (four containers, no host Docker) and `i5` is the
+most committed in memory limits (~75 %). Placement moves belong on `i4`; nothing new
+belongs on `i3`, whose CPU is the oldest in the estate.
 
 ## What is on each host now
 
-Memory is live usage; disk is the container rootfs.
+Every row was read from the host that owns it on **2026-11-29**: the address from
+`incus list`, the caps from `incus config get <name> limits.memory|limits.cpu`. Table
+omitted means the limit is unset. This is the same set `scripts/check-container-addresses.py`
+enforces; a disagreement between the two is a bug in one of them.
 
-Memory is the container's live usage and the cap set on it (`limits.memory` / `limits.cpu`).
-Every row below was read from the hosts on **2026-10-24**, and is the same table
-`scripts/check-container-addresses.py` enforces — a disagreement between this page and
-that table is a bug in one of them.
-
-| Host | Container | IP | Role | Mem (cap) | CPU cap |
+| Host | Container | IP | Role | Mem cap | CPU cap |
 |---|---|---|---|---|---|
-| i1 | `atheniq` | `.59` | AthenIQ LMS (Tutor / Open edX) | 3.61 GiB (5.25 GiB) | 6 |
-| i1 | `atlas` | `.90` | Gitea + convex + postgres + dashboard | 824 MiB (896 MiB) | 2 |
-| i1 | `auvik` | ~~`.72`~~ | **removed 2026-11-14** — the Auvik collector container and its disks were deleted; nothing dialled `.72` (no vhost, no A record) | — | — |
-| i1 | `blueprint` | `.76` | DayZero app server (`dayzero.service`) | 81 MiB (512 MiB) | 2 |
-| i1 | `clearpath` | `.83` | Clearpath (`app.denovocredit.com`) | 64 MiB (256 MiB) | 2 |
-| i1 | `genesis` | `.66` | BusinessOps — intake + assisted EIN filing | 196 MiB (512 MiB) | 2 |
-| i1 | `genie-preview` | `.24` | the Genie preview (`innotel/ontrak-genie:main`) | 155 MiB (512 MiB) | 2 |
-| i1 | `mail` | `.15` | mail (SMTP/IMAP) | 438 MiB (4 GiB) | 2 |
-| i1 | `monarch` | `.56` | media (Jellyfin etc.) | 4.79 GiB (8 GiB) | 2 |
-| i1 | `nas` | `.89` | **the NAS desktop** (`nas.innotel.us`) — Orion SPA + API | 86 MiB (256 MiB) | 2 |
-| i1 | `ontrak` | `.21` | Ontrak family stack + Ontrak Sync | 1.50 GiB (2.13 GiB) | 2 |
-| i1 | `regcache` | `.79` | Docker registry mirror (`registry:2`) | 107 MiB (384 MiB) | 2 |
-| i1 | `rizzaura` | `.62` | Rizz Aura (5 svc) | 208 MiB (512 MiB) | 2 |
-| i1 | `www` | ~~`.80`~~ | **retired 2026-10-29** — the public landing page moved to `ord-atheniq` (`104.238.162.5:8086`); stopped since 2026-10-28 with an empty volume | — | — |
-| i2 | `capstone` | `.30` | Zeus / capstone telephony | 4.34 GiB (uncapped) | 2 |
-| i3 | `copilotkit` | `.114` | CopilotKit's self-hosted dashboard (`cpk.lab.innotel.us`, `cpk-api.…`, `cpk-ws.…`) — **on `i3` since 2026-11-15, cap cut 10 GiB → 4 GiB** | 1.29 GiB (10 GiB) | 6 |
-| i3 | `distro` | `.61` | distro control plane — **on `i3` since 2026-11-15** | 204 MiB (1 GiB) | 2 |
-| i3 | `magnate` | `.57` | Magnate — **on `i3` since 2026-11-15** | 181 MiB (1 GiB) | 2 |
-| i2 | `monitor` | `.88` | SigNoz — traces, metrics, logs | — | 2 |
-| i3 | `onyx` | `.60` | Onyx (RAG) — **moved 2026-11-15 and left STOPPED** on `i3`, which is where `/dev/sdc` is; it returns to `i2` after the reinstall (`estate-rebalance` §17) | 291 MiB (1 GiB) | 2 |
-| i3 | `pi` | `.70` | pi — **on `i3` since 2026-11-15** | 193 MiB (1 GiB) | 2 |
-| i3 | `signara` | `.44` | Signara (and the estate's one Alertmanager) — **on `i3` since 2026-11-15** | 539 MiB (896 MiB) | 2 |
-| i3 | `subscribe` | `.58` | Subscribe — **on `i3` since 2026-11-15** | 123 MiB (384 MiB) | 2 |
-| i4 | `proxy` | `.71` | **the Cerulean edge** — NPM, Authentik, Vault, Technitium, metrics. Moved onto `i4`'s NVMe on 2026-11-15 (`estate-rebalance` §15); `i2` keeps the stopped original as the rollback | 3.99 GiB (4 GiB) | 2 |
-| i1 | `sage` | `.94` | sage — moved off `i4` on 2026-11-15 to make room for the edge (`estate-rebalance` §15.2) | — | — |
-| i4 | `telno` | `.95` | telno | — | — |
-| i4 | `telno-turn` | `.96` | telno TURN relay | — | — |
-| i4 | `terminal` | `.22` | web terminal (termix, guacd, zapit) | 464 MiB (1280 MiB) | 1 |
-| i1 | `vault` | `.73` | Vaultwarden + Linkwarden + Meilisearch — moved off `i4` on 2026-11-15 to make room for the edge (`estate-rebalance` §15.2) | 624 MiB (1536 MiB) | 1 |
-| i4 | `vpn` | `.43` | WireGuard (`10.7.0.2` wg0) | 222 MiB (768 MiB) | 1 |
+| i1 | `mail` | `.15` | mail (SMTP/IMAP) + `bulwark` webmail | 1280 MiB | 2 |
+| i1 | `ontrak` | `.21` | OnTrak family stack (27 containers) | 5376 MiB | 2 |
+| i1 | `onyx` | `.60` | object store, with the USB `main-pool` disk | 768 MiB | 2 |
+| i1 | `vault` | `.73` | Vaultwarden + Linkwarden + Meilisearch | 1408 MiB | 1 |
+| i1 | `workloads` | `.113` | `mintmark-web` | 768 MiB | 3 |
+| i2 | `auth` | `.127` | Authentik — server, worker, postgres, redis | 5504 MiB | 2 |
+| i2 | `genie-preview` | `.24` | the Genie preview | 768 MiB | 2 |
+| i2 | `nas` | `.89` | the SMB/NAS host (`:139`/`:445`) | 3456 MiB | 2 |
+| i2 | `regcache` | `.79` | Docker registry mirror | 512 MiB | 2 |
+| i2 | `subscribe` | `.58` | Subscribe portal | 512 MiB | 2 |
+| i3 | `apps` | `.124` | empty; address was DHCP until 2026-11-29, now pinned | 1024 MiB | 4 |
+| i3 | `blueprint` | `.76` | Blueprint app (`:8787`) | 256 MiB | 2 |
+| i3 | `distro` | `.61` | distro control plane (`:20140`) | 768 MiB | 2 |
+| i3 | `genesis` | `.66` | BusinessOps — intake + assisted EIN filing | 512 MiB | 2 |
+| i3 | `haproxy` | `.126` | the estate's haproxy (`:80`, stats `:8404`) | 256 MiB | — |
+| i3 | `magnate` | `.57` | Magnate (Next.js, `:3002`) + `vault-tunnel` | 768 MiB | 2 |
+| i3 | `rizzaura` | `.62` | Rizz Aura (5 services) | 512 MiB | 2 |
+| i3 | `sage` | `.94` | sage (loopback `:8880`/`:8881`) | 1408 MiB | 2 |
+| i4 | `copilotkit` | `.114` | CopilotKit k3d cluster (`:34283` web, `:33005` api) | 3072 MiB | 3 |
+| i4 | `proxy` | `.71` | the Cerulean edge — NPM, Technitium, Vault, gateway, ntfy, metrics | 8192 MiB | 2 |
+| i4 | `terminal` | `.22` | termix, guacd, zapit | 7680 MiB | 1 |
+| i4 | `vpn` | `.43` | WireGuard (`10.7.0.2` wg0) | 2176 MiB | 1 |
+| i5 | `atheniq` | `.59` | AthenIQ LMS (Tutor / Open edX) | 8192 MiB | 3 |
+| i5 | `atlas` | `.90` | Gitea + convex + postgres + dashboard | 3456 MiB | 2 |
+| i5 | `coolify` | `.85` | the deploy panel (`deploy.innotel.us`) | 4096 MiB | 4 |
+| i5 | `monarch` | `.56` | media (Jellyfin, the *arr stack, 11 SSO sidecars) | 8192 MiB | 2 |
+| i5 | `signara` | `.44` | Signara + the estate's one Alertmanager | 1280 MiB | 2 |
+| i5 | `telno-turn` | `.96` | Telno TURN relay | 640 MiB | — |
 
-`cloud`, `voice`, `docs`, `ansible`, `slack`, `dev` and `olympus`/`olympus-gw`, which the
-2026-09-27 survey listed beside `atheniq`, are **no longer present on any host** — those
-repositories were retired with the `.46` migration, and `dev` (`.74`) went with them.
-`atheniq` is the exception: it stayed, moved `i2` → `i1` → `i4` → `i2`, and is a running
-container above. The retired names are kept here only so the surveys can be read against
-each other.
+Names that appear in the sections below but not in this table — `capstone`, `monitor`,
+`pi`, `telno` `.95`, `www`, `auvik`, `clearpath` `.83`, `dev` `.74`, and the September
+`cloud`/`voice`/`docs` set — are **gone from every host**. They are kept in the change log
+so the older surveys can still be read against each other.
+
+## Changes applied 2026-11-29 — five hosts, and what the rebuilds left
+
+- **`i5` (`.55`) is an estate host in every table.** Its six containers (`atheniq`,
+  `atlas`, `coolify`, `monarch`, `signara`, `telno-turn`) had been running with no check
+  reading the host, so every row for them reported `not present` against whichever host
+  they had left. `HOSTS`, `POOLS` and `ROLE` in `check-estate-inventory.py`, and the host
+  tables in the five other estate checks, now include it.
+- **`i2` and `i4` were rebuilt on 2026-11-28.** Each now has a single `dir` pool named
+  `tank`; `fast` and `incus` on `i2` and `default` on `i4` no longer exist. The inventory
+  asserted the old names and failed on every run until this row was corrected.
+- **`clearpath` (`.83`) is gone** — the container, its ARP entry and its DNS name are all
+  absent; `clearpath.innotel.site` is served by `coolify` on `i5`. Its address-table row
+  and role were deleted.
+- **`copilotkit` moved from `i5` to `i4`** on 2026-11-28, keeping `.114`; the i5 source
+  was deleted once the i4 copy was serving.
+- **`apps` (`.124`) was on DHCP** and is pinned static in `/etc/netplan/10-lxc.yaml`, so a
+  lease change cannot renumber it.
+- **`workloads` answered `hostname` as `dev`**, a leftover from the image it was built
+  from; it now reports `workloads` and `/etc/hosts` matches.
 
 ## Changes applied 2026-11-15 (evening) — the edge to `i4`, and the two containers that made room
 
