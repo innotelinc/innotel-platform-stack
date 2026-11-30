@@ -220,7 +220,7 @@ ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add 
 # not the container's own bridge address and not the public name: the bridge is not
 # routable from this host at all, and the public name answers 504 through the edge under
 # load, which reports every registration as unreadable. Measured 2026-11-16.
-ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-sso-redirects.py --auth http://192.168.1.71:9000 --deadline 420 --prom ${TEXTFILE_DIR}/estate-check-sso-redirects.prom
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-sso-redirects.py --auth http://192.168.1.127:9000 --deadline 420 --prom ${TEXTFILE_DIR}/estate-check-sso-redirects.prom
 
 # And whether a sign-in on the Orion NAS door can actually finish (2026-11-14). The proxy
 # trusts an issuer, the estate serves one authentik under two names, and each name reports
