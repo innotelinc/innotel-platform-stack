@@ -111,7 +111,7 @@ class Console:
             urllib.request.HTTPCookieProcessor(self.jar))
         self.call("/api/auth/login", {"username": "admin", "password": password})
 
-    def call(self, path: str, body: dict | None = None) -> dict:
+    def call(self, path: str, body: dict | None = None, method: str | None = None) -> dict:
         headers = {"Content-Type": "application/json"}
         if body is not None:
             # Every write carries the CSRF token the login cookie set; without it the
@@ -122,21 +122,23 @@ class Console:
         request = urllib.request.Request(
             self.base + path,
             data=json.dumps(body).encode() if body is not None else None,
-            headers=headers)
+            headers=headers,
+            method=method)
         try:
             with self.opener.open(request, timeout=20) as response:
                 payload = response.read()
         except urllib.error.HTTPError as error:
-            raise Unreadable(f"GET {path}: HTTP {error.code}") from error
+            raise Unreadable(f"{method or 'GET'} {path}: HTTP {error.code}") from error
         except (urllib.error.URLError, OSError) as error:
-            raise Unreadable(f"GET {path}: {error}") from error
+            raise Unreadable(f"{method or 'GET'} {path}: {error}") from error
         return json.loads(payload or b"{}")
 
     def settings(self) -> dict:
         return self.call("/api/settings").get("values", {})
 
     def write(self, values: dict) -> None:
-        self.call("/api/settings", values)
+        # The console exposes the write as PUT; POST is not a route and answers 404.
+        self.call("/api/settings", values, method="PUT")
 
 
 def main(argv: list[str] | None = None) -> int:
