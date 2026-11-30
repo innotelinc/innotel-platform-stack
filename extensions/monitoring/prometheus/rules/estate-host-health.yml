@@ -30,12 +30,13 @@ groups:
           description: "No fresh estate_* report for {{ $labels.host }} in {{ $value | humanizeDuration }} (timer stopped?)."
 
       # The selector used to be `node_i[0-9]+`, which is every host in the
-      # estate except the one that serves it: `proxy` is scraped as `node_proxy`,
-      # and it also appears as `node` through the compose network. On 2026-11-30
-      # the edge stopped answering userland for twelve minutes and this rule
-      # could not have matched it whatever the window. The pattern is explicit
-      # rather than `node.*` so a future job named `node_foo` is a deliberate
-      # addition, not an accident of naming.
+      # estate except the one that serves it: `proxy` is scraped as `node_proxy`
+      # — once, since 2026-11-30. Until then it was scraped twice, also as `node`
+      # through the compose network, so every alert on the edge fired twice. The
+      # edge stopped answering userland for twelve minutes that same night and
+      # this rule could not have matched it whatever the window. The pattern is
+      # explicit rather than `node.*` so a future job named `node_foo` is a
+      # deliberate addition, not an accident of naming.
       - alert: EstateHostDown
         expr: up{job=~"node(_i[0-9]+|_proxy)?"} == 0
         for: 5m

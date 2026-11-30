@@ -68,7 +68,13 @@ def read_keyed(name):
 
 
 def read_psi(name):
-    """Parse PSI (`some avg10=... total=N` / `full ...`) into {agg: total}."""
+    """Parse PSI (`some avg10=... total=N` / `full ...`) into {agg: seconds}.
+
+    The kernel reports `total` in microseconds; the series is named
+    `_seconds_total`, so it is converted here. Getting this wrong is not subtle
+    in the other direction — the first version published microseconds and
+    `ContainerMemoryStalled` compared 59,748 against a 0.10 threshold.
+    """
     raw = read_text(name)
     if raw is None:
         return {}
@@ -148,7 +154,7 @@ def render():
         psi = read_psi(f"{resource}.pressure")
         for agg in ("some", "full"):
             if agg in psi:
-                psi_samples.append((f'{labels},resource="{resource}",agg="{agg}"', psi[agg]))
+                psi_samples.append((f'{labels},resource="{resource}",agg="{agg}"', psi[agg] / 1e6))
     if psi_samples:
         metric(
             "innotel_container_psi_waiting_seconds_total",
