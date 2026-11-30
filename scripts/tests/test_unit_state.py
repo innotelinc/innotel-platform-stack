@@ -24,6 +24,7 @@ LoadState=loaded
 ActiveState=active
 UnitFileState=enabled
 Result=success
+ExecMainStartTimestamp=Wed 2026-11-25 13:59:58 EST
 ExecMainExitTimestamp=Wed 2026-11-25 14:00:23 EST
 ExecMainStatus=0
 """
@@ -73,7 +74,21 @@ class StateCase(unittest.TestCase):
         self.assertTrue(state.enabled_and_active)
         self.assertTrue(state.last_run_ok)
         self.assertIsNotNone(state.exited_at)
+        self.assertIsNotNone(state.started_at)
         self.assertIn("ExecMainExitTimestamp", seen["command"])
+        self.assertIn("ExecMainStartTimestamp", seen["command"])
+
+    def test_a_run_in_progress_is_not_a_run_that_never_happened(self):
+        # The console's reconciler fires on the same ten-minute boundary as the check, so
+        # `ExecMainExitTimestamp` can still be `n/a` while the service is running. The
+        # start timestamp is the evidence that the schedule fired.
+        text = (SHOW.replace("ActiveState=active", "ActiveState=activating")
+                .replace("ExecMainExitTimestamp=Wed 2026-11-25 14:00:23 EST",
+                         "ExecMainExitTimestamp=n/a"))
+        state = unit_state("console-ami-pin.service", runner=lambda *a, **k: FakeDone(text))
+        self.assertIsNone(state.exited_at)
+        self.assertIsNotNone(state.started_at)
+        self.assertEqual(state.active, "activating")
 
     def test_a_timer_that_is_not_enabled_is_not_scheduled(self):
         text = SHOW.replace("UnitFileState=enabled", "UnitFileState=disabled")

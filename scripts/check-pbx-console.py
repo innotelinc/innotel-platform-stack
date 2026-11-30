@@ -413,8 +413,15 @@ def main(argv: list[str] | None = None) -> int:
                                 f"(ActiveState={timer.active}) — the schedule exists and "
                                 "nothing is firing it")
             if last.exited_at is None:
-                problems.append(f"{last.name} has never run since it was enabled — the "
-                                "timer is installed and has not fired once")
+                # The timer and this check share a ten-minute boundary, so a run can be
+                # caught in progress: `console-ami-pin.service` started, no exit timestamp
+                # yet. That is evidence the schedule works, not evidence it never fired.
+                if last.started_at is not None and last.active in ("active", "activating"):
+                    print(f"NOTE  {'AMI pin timer':24} {last.name} is running now — the run "
+                          "this check caught has not exited yet")
+                else:
+                    problems.append(f"{last.name} has never run since it was enabled — the "
+                                    "timer is installed and has not fired once")
             elif not last.last_run_ok:
                 problems.append(f"{last.name}'s last run was not clean (Result={last.result}, "
                                 f"ExecMainStatus={last.exit_status})")

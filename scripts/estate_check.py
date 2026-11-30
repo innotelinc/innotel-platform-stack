@@ -305,8 +305,12 @@ class UnitState:
     enabled: str = ""
     result: str = ""
     exit_status: str = ""
-    #: When the unit last exited, as unix seconds; None if it has never run.
+    #: When the unit last exited, as unix seconds; None if it has never run, or if the
+    #: run in progress has not exited yet.
     exited_at: float | None = None
+    #: When the unit last started, as unix seconds; None if it has never started. A unit
+    #: caught mid-run has this and no `exited_at`, which is not the same as never running.
+    started_at: float | None = None
 
     @property
     def enabled_and_active(self) -> bool:
@@ -350,7 +354,7 @@ def unit_state(name: str, runner=None, timeout: int = 15) -> UnitState:
     """
     command = ["systemctl", "show", name, "-p", "LoadState", "-p", "ActiveState",
                "-p", "UnitFileState", "-p", "Result", "-p", "ExecMainStatus",
-               "-p", "ExecMainExitTimestamp"]
+               "-p", "ExecMainStartTimestamp", "-p", "ExecMainExitTimestamp"]
     call = runner or subprocess.run
     try:
         done = call(command, capture_output=True, text=True, timeout=timeout)
@@ -372,4 +376,5 @@ def unit_state(name: str, runner=None, timeout: int = 15) -> UnitState:
         result=values.get("Result", ""),
         exit_status=values.get("ExecMainStatus", ""),
         exited_at=systemd_time(values.get("ExecMainExitTimestamp", "")),
+        started_at=systemd_time(values.get("ExecMainStartTimestamp", "")),
     )
