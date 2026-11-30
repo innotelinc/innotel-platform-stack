@@ -1,0 +1,11 @@
+[Unit]
+Description=Deploy telno-terminals when main advances
+Documentation=https://github.com/innotelinc/telno-terminals
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/telno-autodeploy.sh
+TimeoutStartSec=2700
+Nice=10

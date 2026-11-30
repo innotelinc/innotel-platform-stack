@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the Coolify control plane every 3 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=3min
+Unit=coolify-watch.service
+
+[Install]
+WantedBy=timers.target

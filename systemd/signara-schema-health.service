@@ -1,0 +1,8 @@
+[Unit]
+Description=Signara schema constraint check
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/root/signara-schema-health.sh
+Nice=10

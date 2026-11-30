@@ -1,0 +1,5 @@
+[Unit]
+Description=Preserve ontrak-bolt failure evidence
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ontrak-bolt-watch.sh

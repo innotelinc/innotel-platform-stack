@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep Coolify Traefik proxy stopped (NPM is the only ingress)
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/coolify-proxy-guard.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

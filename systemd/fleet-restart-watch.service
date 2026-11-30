@@ -1,0 +1,8 @@
+[Unit]
+Description=Fleet instance restart check
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/root/fleet-restart-watch.sh
+Nice=10

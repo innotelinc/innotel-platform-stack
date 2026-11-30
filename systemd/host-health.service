@@ -1,0 +1,8 @@
+[Unit]
+Description=Write estate storage/container metrics for node-exporter textfile collector
+After=incus.service docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/host-health

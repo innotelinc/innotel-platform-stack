@@ -1,0 +1,10 @@
+[Unit]
+Description=claude-mem hub watchdog (worker health + hub ingestion)
+Documentation=file:///root/hub-watchdog.sh
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env bash /root/hub-watchdog.sh
+# No OnFailure= here on purpose: a watchdog that cannot alert must not hide that.

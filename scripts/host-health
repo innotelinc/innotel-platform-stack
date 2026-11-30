@@ -1,0 +1,42 @@
+#!/bin/bash
+# estate_* storage + container-state report for node-exporter's textfile collector.
+set -u
+H=$(hostname)
+DIR=/var/lib/node_exporter/textfile
+OUT="$DIR/host-health.prom"
+TMP="$OUT.$$"
+{
+  echo "# HELP estate_storage_bytes Storage size/used/avail for the host root and every zpool."
+  echo "# TYPE estate_storage_bytes gauge"
+  read -r size used avail < <(df -B1 --output=size,used,avail / | tail -1)
+  echo "estate_storage_bytes{host=\"$H\",scope=\"host\",device=\"/\",state=\"size\"} $size"
+  echo "estate_storage_bytes{host=\"$H\",scope=\"host\",device=\"/\",state=\"used\"} $used"
+  echo "estate_storage_bytes{host=\"$H\",scope=\"host\",device=\"/\",state=\"avail\"} $avail"
+  while read -r pool psize palloc pfree; do
+    echo "estate_storage_bytes{host=\"$H\",scope=\"zpool\",device=\"$pool\",state=\"size\"} $psize"
+    echo "estate_storage_bytes{host=\"$H\",scope=\"zpool\",device=\"$pool\",state=\"used\"} $palloc"
+    echo "estate_storage_bytes{host=\"$H\",scope=\"zpool\",device=\"$pool\",state=\"avail\"} $pfree"
+  done < <(zpool list -Hp -o name,size,alloc,free 2>/dev/null)
+
+  echo "# HELP estate_incus_instances Incus instances by state."
+  echo "# TYPE estate_incus_instances gauge"
+  for st in running stopped frozen; do
+    n=$(incus list --format csv -c s 2>/dev/null | tr -d '"' | grep -cx "$st")
+    echo "estate_incus_instances{host=\"$H\",state=\"$st\"} ${n:-0}"
+  done
+
+  echo "# HELP estate_docker_containers Docker containers by state."
+  echo "# TYPE estate_docker_containers gauge"
+  run=$(docker ps -q 2>/dev/null | wc -l)
+  all=$(docker ps -aq 2>/dev/null | wc -l)
+  echo "estate_docker_containers{host=\"$H\",state=\"running\"} $run"
+  echo "estate_docker_containers{host=\"$H\",state=\"stopped\"} $((all - run))"
+
+  echo "# HELP estate_health_last_run_timestamp_seconds When this report was written."
+  echo "# TYPE estate_health_last_run_timestamp_seconds gauge"
+  echo "estate_health_last_run_timestamp_seconds{host=\"$H\"} $(date +%s)"
+  echo "# HELP estate_uptime_seconds Host uptime."
+  echo "# TYPE estate_uptime_seconds gauge"
+  echo "estate_uptime_seconds{host=\"$H\"} $(cut -d. -f1 /proc/uptime)"
+} > "$TMP" 2>/dev/null
+chmod 644 "$TMP" && mv "$TMP" "$OUT"

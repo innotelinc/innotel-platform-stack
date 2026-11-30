@@ -183,5 +183,87 @@ class ParseCase(unittest.TestCase):
         self.assertEqual(timer_subject.subjects(unit_with_dash), [("program", "/usr/local/bin/thing")])
 
 
+class NetworkCase(unittest.TestCase):
+    """A timer whose subject is an endpoint rather than an instance.
+
+    `chatterbox-warmup` posts to a listener on a port; `i3-alive` opens a socket to
+    the neighbouring host; `coolify-watch` asks a URL. The first is in the unit, the
+    other two are declared, and neither kind is visible to a program check.
+    """
+
+    def test_a_url_in_the_command_is_a_network_subject(self):
+        warmup = unit(
+            host="i4",
+            timer="chatterbox-warmup.timer",
+            execs=[
+                "/usr/bin/curl -s -o /dev/null -m 150 -X POST "
+                "http://127.0.0.1:4123/v1/audio/speech"
+            ],
+        )
+        self.assertEqual(
+            timer_subject.subjects(warmup),
+            [("program", "/usr/bin/curl"), ("net", "127.0.0.1:4123")],
+        )
+
+    def test_a_url_without_a_port_takes_its_scheme_default(self):
+        https = timer_subject.web_addresses("curl https://deploy.innotel.us/api/v1/health")
+        self.assertEqual(https, [("deploy.innotel.us", 443)])
+        http = timer_subject.web_addresses("curl http://example.test/health")
+        self.assertEqual(http, [("example.test", 80)])
+
+    def test_a_port_nothing_can_listen_on_is_not_a_subject(self):
+        self.assertEqual(timer_subject.web_addresses("curl http://host.test:99999/x"), [])
+        self.assertEqual(timer_subject.web_addresses("curl http://host.test:0/x"), [])
+
+    def test_an_endpoint_that_does_not_answer_is_a_failure(self):
+        timers = [unit(
+            host="i2",
+            timer="i3-alive.timer",
+            execs=["/root/i3-alive-check.sh"],
+        )]
+        present = {
+            ("i2", "program", "/root/i3-alive-check.sh"): True,
+            ("i2", "net", "192.168.1.53:8443"): False,
+        }
+        result = timer_subject.audit(timers, present)
+        self.assertFalse(result.ok)
+        self.assertEqual([f.code for f in result.failures], ["timer_network_unreachable"])
+        finding = result.failures[0]
+        self.assertIn("192.168.1.53:8443", finding.message)
+        self.assertIn("endpoint moved and the timer stayed", finding.message)
+
+    def test_a_declared_endpoint_that_answers_is_clean(self):
+        timers = [unit(
+            host="i2",
+            timer="i3-alive.timer",
+            execs=["/root/i3-alive-check.sh"],
+        )]
+        present = {
+            ("i2", "program", "/root/i3-alive-check.sh"): True,
+            ("i2", "net", "192.168.1.53:8443"): True,
+        }
+        self.assertTrue(timer_subject.audit(timers, present).ok)
+
+    def test_a_declared_instance_a_script_names_is_checked(self):
+        # coolify-server-health runs `incus exec coolify`; the unit names only the script.
+        timers = [unit(
+            host="i5",
+            timer="coolify-server-health.timer",
+            execs=["/root/coolify-server-health.sh"],
+        )]
+        present = {
+            ("i5", "program", "/root/coolify-server-health.sh"): True,
+            ("i5", "instance", "coolify"): False,
+        }
+        result = timer_subject.audit(timers, present)
+        self.assertEqual([f.code for f in result.failures], ["timer_instance_missing"])
+        self.assertIn("coolify", result.failures[0].message)
+
+    def test_the_probe_connects_to_the_endpoint(self):
+        script = timer_subject.presence_probe([("net", "192.168.1.53:8443")])
+        self.assertIn("/dev/tcp/192.168.1.53/8443", script)
+        self.assertIn("timeout 5", script)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,15 @@
+[Unit]
+Description=Start containers serially after docker to avoid an IO stampede
+Documentation=file:/root/i3-stagger-start.sh
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/root/i3-stagger-start.sh
+TimeoutStartSec=3600
+
+[Install]
+WantedBy=multi-user.target

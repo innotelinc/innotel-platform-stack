@@ -1,0 +1,11 @@
+[Unit]
+Description=Probe i3 every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+Unit=i3-alive.service
+
+[Install]
+WantedBy=timers.target

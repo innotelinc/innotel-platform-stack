@@ -1,0 +1,7 @@
+[Unit]
+Description=Kill leaked spinning systemd-journald instances inside Incus containers
+After=incus.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/journald-leak-guard

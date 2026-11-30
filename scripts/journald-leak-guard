@@ -1,0 +1,30 @@
+#!/bin/bash
+# Contain an Incus/AppArmor interaction on this host: inside a container,
+# AppArmor denies systemd-journald's ptrace read of /proc and denies PID 1's
+# SIGTERM to it, so a failed restart leaves an untracked journald spinning at
+# 25-50% CPU. One per container is normal; three or more means leaked duplicates.
+set -u
+LOG=/var/log/journald-leak-guard.log
+declare -A keep count
+for p in $(pgrep -x systemd-journal); do
+  cg=$(awk -F: '/^0::/{print $3}' "/proc/$p/cgroup" 2>/dev/null) || continue
+  case "$cg" in *"/lxc.payload."*) ;; *) continue ;; esac
+  name=${cg#*/lxc.payload.}; name=${name%%/*}
+  st=$(awk '{print $22}' "/proc/$p/stat" 2>/dev/null) || continue
+  count[$name]=$(( ${count[$name]:-0} + 1 ))
+  if [ -z "${keep[$name]:-}" ] || [ "$st" -gt "${keep[$name]%%:*}" ]; then
+    keep[$name]="$st:$p"
+  fi
+done
+for name in "${!count[@]}"; do
+  [ "${count[$name]}" -ge 3 ] || continue
+  newest=${keep[$name]#*:}
+  for p in $(pgrep -x systemd-journal); do
+    cg=$(awk -F: '/^0::/{print $3}' "/proc/$p/cgroup" 2>/dev/null) || continue
+    case "$cg" in *"/lxc.payload.$name/"*) ;; *) continue ;; esac
+    [ "$p" = "$newest" ] && continue
+    if kill -9 "$p" 2>/dev/null; then
+      echo "$(date -Is) $name: killed leaked journald pid $p (${count[$name]} present, kept $newest)" >> "$LOG"
+    fi
+  done
+done

@@ -1,0 +1,8 @@
+[Unit]
+Description=Dead-man switch for the i3 host
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/root/i3-alive-check.sh
+Nice=10

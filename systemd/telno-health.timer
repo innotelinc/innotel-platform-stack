@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the telno-terminals health check every two minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+AccuracySec=15s
+Unit=telno-health.service
+
+[Install]
+WantedBy=timers.target

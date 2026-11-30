@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for Incus instance restarts every 10 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+Persistent=true
+Unit=fleet-restart-watch.service
+
+[Install]
+WantedBy=timers.target

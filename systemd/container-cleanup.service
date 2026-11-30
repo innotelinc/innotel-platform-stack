@@ -1,0 +1,10 @@
+[Unit]
+Description=Reclaim Docker, journal and package-cache disk space
+Documentation=file:/usr/local/sbin/container-cleanup.sh
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/container-cleanup.sh
+Nice=10
+IOSchedulingClass=idle

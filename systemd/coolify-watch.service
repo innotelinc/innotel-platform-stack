@@ -1,0 +1,8 @@
+[Unit]
+Description=Alert when the Coolify control plane changes state
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/root/coolify-watch.sh

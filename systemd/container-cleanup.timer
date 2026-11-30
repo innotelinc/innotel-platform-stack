@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly disk cleanup (Docker debris, journals, apt cache)
+
+[Timer]
+OnCalendar=Sun 04:30
+RandomizedDelaySec=900
+Persistent=true
+
+[Install]
+WantedBy=timers.target

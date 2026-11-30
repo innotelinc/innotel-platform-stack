@@ -1,0 +1,10 @@
+[Unit]
+Description=Capstone SIP source ACL (LAN + VoIP.ms POPs only)
+After=docker.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/capstone-sip-acl.sh
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

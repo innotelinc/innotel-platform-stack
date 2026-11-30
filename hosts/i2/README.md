@@ -255,3 +255,33 @@ now sees that shape.
 and followed it to **i5** on 2026-11-29 (installed by
 `../../scripts/install-media-db-backup.sh`, units `../../systemd/media-db-backup.*`).
 
+
+## The other hand-installed tools (2026-11-30)
+
+`fleet-drill` and `totp-guard` were not the only things on this host installed by hand. The
+scripts below are in the repository now — byte for byte, with the units that run them —
+because the host was otherwise the only copy.
+
+| File | Installed to | What runs it |
+|---|---|---|
+| `../../scripts/i3-alive-check.sh` | `/root/i3-alive-check.sh` | `i3-alive.timer`: ICMP plus `192.168.1.53:8443`, the dead-man switch for i3 |
+| `../../scripts/artex-db-backup.sh` | `/usr/local/sbin/artex-db-backup.sh` | `artex-db-backup.timer`, nightly |
+| `../../scripts/ontrak-bolt-watch.sh` | `/usr/local/sbin/ontrak-bolt-watch.sh` | `ontrak-bolt-watch.timer`, every minute |
+| `../../scripts/coolify-proxy-guard.sh` | `/usr/local/sbin/coolify-proxy-guard.sh` | `coolify-proxy-guard.service`: keeps Coolify's Traefik down |
+| `../../scripts/coolify-authfix-provision.sh` | `/usr/local/sbin/coolify-authfix-provision.sh` | nothing on this host — see below |
+| `scripts/capstone-sip-acl.sh` | `/usr/local/sbin/capstone-sip-acl.sh` | `capstone-sip-acl.service` |
+| `scripts/capstone-wan-acl.sh` | `/usr/local/sbin/capstone-wan-acl.sh` | `capstone-wan-acl.service` |
+| `../../scripts/host-health` | `/usr/local/sbin/host-health` | `host-health.timer`, every minute |
+
+The two Capstone scripts are **this host's**, not shared: the SIP allow-list here also covers
+`5062`, the telno/christ gateway port that `capstone-telno-relay.service` forwards to the
+PBX, and the WAN allow-list leaves `8083` reachable from the edge and the LAN only. i3 runs
+the same two units with a shorter list, so its copies live in `hosts/i3/scripts/`.
+
+`coolify-authfix-provision.timer` was enabled here until 2026-11-30, firing every ten minutes
+at an instance this host does not have (`incus info coolify` answers "not found"), so every
+run returned in silence. `coolify` is on i5. The units stay in `../../systemd/` as the record
+of what the tool needs; the timer was retired on **i2 and i3** (`systemctl disable --now`, then
+the unit and its drop-in removed), because a no-op that runs 144 times a day is a check that
+can only ever say nothing. `check-timer-subject.py` declares `instance coolify` for it, so a
+copy that is re-enabled where the instance is absent fails instead of returning quietly.

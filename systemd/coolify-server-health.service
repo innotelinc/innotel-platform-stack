@@ -1,0 +1,6 @@
+[Unit]
+Description=Coolify server reachability check (unreachable_count > 0)
+After=incus.service
+[Service]
+Type=oneshot
+ExecStart=/root/coolify-server-health.sh

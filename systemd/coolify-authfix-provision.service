@@ -1,0 +1,12 @@
+[Unit]
+Description=Re-provision the Coolify panel nginx Authorization fix into the incus instance
+After=incus.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/coolify-authfix-provision.sh
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

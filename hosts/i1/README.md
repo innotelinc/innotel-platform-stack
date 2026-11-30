@@ -109,3 +109,22 @@ does go out, so the file has to say where *this* watcher is.
 `fleet-drill` — the weekly self-test, restore drill and live-check run — is on **i2**,
 not here: its `DRILL_INSTANCE` reaches `i4:proxy` through the i4 Incus remote, which
 this host does not have. The disabled stale units were removed from i1 on 2026-11-29.
+
+## The other hand-installed tools (2026-11-30)
+
+The gateway check was not the only thing running from `/usr/local/sbin` and `/root` with
+nothing in the repository holding a copy. The scripts below are in `scripts/` now, byte for
+byte, with the units that run them in `systemd/`.
+
+| File | Installed to | What runs it |
+|---|---|---|
+| `../../scripts/host-health` | `/usr/local/sbin/host-health` on i1, i2, i3 and i5 | `host-health.timer`, every minute: storage and container metrics for node-exporter |
+| `../../scripts/estate-timer-audit` | `/usr/local/sbin/estate-timer-audit` on i1 and i4 | `estate-timer-audit.timer`, daily: timers that are failing, silent or idle |
+| `../../scripts/media-sync.sh` | `/usr/local/sbin/media-sync.sh` | `media-sync.timer`: one rsync delta pass to i2 (`192.168.1.52:22`) |
+| `../../scripts/coolify-watch.sh` | `/root/coolify-watch.sh` | `coolify-watch.timer`: `https://deploy.innotel.us/api/v1/health` every three minutes |
+| `../../scripts/hub-watchdog.sh` | `/root/hub-watchdog.sh` | `hub-watchdog.timer`: the claude-mem hub on `127.0.0.1:37700` |
+| `../../scripts/monarch-start-catcher.py` | `/usr/local/sbin/monarch-start-catcher.py` | `monarch-start-catcher.service`: records the client behind an `incus start` |
+
+Re-apply a row with `install -m 0755 <repo path> <destination>` and then `systemctl
+daemon-reload`. `check-unit-drift.py` compares the units; it does not compare the scripts, so
+a change made to one of these on a host has to be copied back here.

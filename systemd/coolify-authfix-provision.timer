@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodic re-provision of the Coolify panel nginx auth fix
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+Unit=coolify-authfix-provision.service
+
+[Install]
+WantedBy=timers.target

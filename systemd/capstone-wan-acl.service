@@ -1,0 +1,10 @@
+[Unit]
+Description=Capstone WAN allow-list for published container ports
+After=docker.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/capstone-wan-acl.sh
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

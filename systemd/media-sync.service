@@ -1,0 +1,11 @@
+[Unit]
+Description=Mirror /tank/media-downloads to i2 (one delta pass)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/local/sbin/media-sync.sh
+TimeoutStartSec=6h

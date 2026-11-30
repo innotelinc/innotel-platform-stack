@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the signara schema check every 6 hours
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=6h
+Persistent=true
+Unit=signara-schema-health.service
+
+[Install]
+WantedBy=timers.target

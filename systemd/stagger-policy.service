@@ -1,0 +1,8 @@
+[Unit]
+Description=Enforce restart=no so the staggered starter owns container startup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/root/i3-stagger-policy.sh

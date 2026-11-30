@@ -1,0 +1,8 @@
+[Unit]
+Description=i3 memory pressure watchdog
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/root/i3-mem-watch.sh

@@ -1,0 +1,11 @@
+[Unit]
+Description=Report i3 boot and previous shutdown state
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/root/i3-boot-report.sh
+
+[Install]
+WantedBy=multi-user.target

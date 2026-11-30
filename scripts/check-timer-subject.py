@@ -30,6 +30,10 @@ For every service it checks the subject:
 * an `incus exec|start|stop|restart|info <instance>` in the command must name an
   instance present on that host. A remote name (`i4:proxy`) must be reachable from
   there, which is the same thing the timer needs.
+* an `http(s)://host:port` in the command must answer at that port from that host, and
+  a URL with no port takes its scheme's default. An endpoint is a subject like any
+  other: a warm-up that posts to a listener whose container has moved fails every
+  night against a socket nothing is holding.
 * `WorkingDirectory=` must be a directory on that host.
 * a service unit that is not installed at all is a finding in its own right: the
   timer fires and fails every time.
@@ -46,9 +50,11 @@ not belong here.
 
 WHAT IT DOES NOT SEE
 --------------------
-A timer whose script is installed everywhere and whose subject is an address on the
-network — a probe host, a URL — is not checked, because the unit does not name it.
-That is the case a declaration is for; an undeclared one stays invisible here.
+A subject the unit never mentions. A URL in `ExecStart` is read, but an address, port
+or instance that lives inside the script is not — the unit says nothing about it, so
+the timer that probes `192.168.1.53:8443` or runs `incus exec coolify` carries that
+fact only in the shell file it starts. `DECLARED` is where those go, and an undeclared
+one stays invisible here: the check can only see what a unit, or a declaration, says.
 
 HOSTS
 -----
@@ -94,6 +100,22 @@ DECLARED: dict[str, tuple[tuple[str, str], ...]] = {
     # enrolled; the script is installed on both watchers, so only the instance says
     # which host can run it.
     "totp-guard.timer": (("instance", "auth"),),
+    # The dead-man switch for i3. Its own script carries `I3_HOST`/`I3_PORT`, and the
+    # unit carries neither: ICMP plus a TCP connect to the host's Incus API.
+    "i3-alive.timer": (("net", "192.168.1.53:8443"),),
+    # `coolify-watch` polls the control plane's health endpoint, whose URL is a default
+    # inside the script. Nothing in the unit says the panel is what it watches.
+    "coolify-watch.timer": (("net", "deploy.innotel.us:443"),),
+    # `telno-watch` opens 7443/tcp itself before it asks the healthz endpoint, and a
+    # proxy that is not listening there is the failure it exists to report.
+    "telno-watch.timer": (("net", "127.0.0.1:7443"),),
+    # Both health checks read a database inside an instance through `incus exec`; the
+    # unit names the script, and the instance is only in the script's first line.
+    "coolify-server-health.timer": (("instance", "coolify"),),
+    "signara-schema-health.timer": (("instance", "signara"),),
+    # The panel's nginx auth fix is provisioning for `coolify`: on a host without that
+    # instance this timer ran every ten minutes and returned in silence.
+    "coolify-authfix-provision.timer": (("instance", "coolify"),),
 }
 
 #: Executables that are wrappers rather than subjects; their payload is read instead.
@@ -135,6 +157,11 @@ INCUS = re.compile(
     r"\bincus\s+(?:exec|start|stop|restart|info|delete)\s+"
     r"(?:--?\S*\s+)*([A-Za-z0-9][\w.-]*(?::[\w.-]+)?)"
 )
+
+#: An endpoint the command calls: `https://deploy.innotel.us/api/v1/health`,
+#: `http://127.0.0.1:4123/v1/audio/speech`. The scheme decides the default port when
+#: none is written.
+URL = re.compile(r"\b(https?)://([A-Za-z0-9][\w.-]*)(?::(\d+))?", re.IGNORECASE)
 
 
 @dataclass
@@ -193,6 +220,21 @@ def incus_instances(command: str) -> list[str]:
     return [match.group(1) for match in INCUS.finditer(command)]
 
 
+def web_addresses(command: str) -> list[tuple[str, int]]:
+    """Every `http(s)://host[:port]` in `command`, as (host, port) with the default.
+
+    A port outside 1-65535 is not an address anything can answer on, so it is dropped
+    rather than turned into a subject that can only fail.
+    """
+    found: list[tuple[str, int]] = []
+    for match in URL.finditer(command):
+        scheme, address, port = match.group(1).lower(), match.group(2), match.group(3)
+        number = int(port) if port else (443 if scheme == "https" else 80)
+        if 0 < number < 65536:
+            found.append((address, number))
+    return found
+
+
 def subjects(unit: TimerUnit) -> list[tuple[str, str]]:
     """The things whose absence means this timer no longer belongs on its host."""
     found: list[tuple[str, str]] = []
@@ -215,6 +257,8 @@ def subjects(unit: TimerUnit) -> list[tuple[str, str]]:
             add("program", program)
         for instance in incus_instances(line):
             add("instance", instance)
+        for address, port in web_addresses(line):
+            add("net", f"{address}:{port}")
 
     if unit.working_dir.startswith("/"):
         add("workdir", unit.working_dir)
@@ -235,6 +279,12 @@ def presence_probe(wanted: list[tuple[str, str]]) -> str:
             test = f"test -x {quoted}"
         elif kind == "workdir":
             test = f"test -d {quoted}"
+        elif kind == "net":
+            # The connect the timer's own probe makes, with a bound so a filtered port
+            # costs five seconds rather than the whole run.
+            address, _, port = value.rpartition(":")
+            connect = shlex.quote(f"exec 3<>/dev/tcp/{address}/{port}")
+            test = f"timeout 5 bash -c {connect} 2>/dev/null"
         else:
             test = f"incus info {quoted} >/dev/null 2>&1"
         lines.append(
@@ -287,6 +337,12 @@ def audit(
                     f"the subject moved and the timer stayed"
                 )
                 code = "timer_instance_missing"
+            elif kind == "net":
+                message = (
+                    f"{where}: calls {value}, which does not answer from this host — "
+                    f"the endpoint moved and the timer stayed"
+                )
+                code = "timer_network_unreachable"
             else:
                 message = (
                     f"{where}: runs in {value}, which is not a directory on this host"

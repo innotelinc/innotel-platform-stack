@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly ARTEX database backup
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+AccuracySec=1min
+Unit=artex-db-backup.service
+[Install]
+WantedBy=timers.target

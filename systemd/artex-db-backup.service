@@ -1,0 +1,5 @@
+[Unit]
+Description=Back up the ARTEX PostgreSQL database
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/artex-db-backup.sh

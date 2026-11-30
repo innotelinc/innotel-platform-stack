@@ -1,0 +1,11 @@
+[Unit]
+Description=telno-terminals health check (Coolify app on i3)
+Documentation=https://github.com/innotelinc/telno-terminals
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/telno-health.sh
+TimeoutStartSec=180
+Nice=10

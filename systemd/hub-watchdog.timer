@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the claude-mem hub watchdog every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=hub-watchdog.service
+
+[Install]
+WantedBy=timers.target

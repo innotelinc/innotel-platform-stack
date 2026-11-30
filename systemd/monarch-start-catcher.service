@@ -1,0 +1,10 @@
+[Unit]
+Description=Record the client process behind any `incus start`
+After=incus.service
+[Service]
+Nice=15
+Restart=always
+RestartSec=5
+ExecStart=/usr/local/sbin/monarch-start-catcher.py
+[Install]
+WantedBy=multi-user.target
