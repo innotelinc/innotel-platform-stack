@@ -1,0 +1,15 @@
+[Unit]
+Description=Watch the edge Prometheus config and rules for changes
+
+[Path]
+# The config file itself, and the directory that holds the rule files. Both are
+# inside the directory the container now mounts, so a change is visible to the
+# container and this unit turns it into a `/-/reload`.
+PathChanged=/usr/src/projects/complete/ips/extensions/monitoring/prometheus/prometheus.host.yml
+PathChanged=/usr/src/projects/complete/ips/extensions/monitoring/prometheus/rules
+# promtool needs a moment on a directory event; a shorter delay can catch a file
+# mid-write.
+Unit=prometheus-reload.service
+
+[Install]
+WantedBy=multi-user.target

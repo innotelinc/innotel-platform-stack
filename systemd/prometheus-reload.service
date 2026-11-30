@@ -1,0 +1,10 @@
+[Unit]
+Description=Reload the edge Prometheus when its config or rules change
+Documentation=https://github.com/innotelinc/innotel-platform-stack/blob/main/extensions/monitoring/docker-compose.host.yml
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/prometheus-reload.sh
+# promtool runs inside the container and the reload is a local POST; anything
+# slower than this is a hung daemon, not a config change.
+TimeoutStartSec=30

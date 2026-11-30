@@ -110,11 +110,14 @@ services:
     memswap_limit: ${PROMETHEUS_MEM_LIMIT:-1g}
     cpus: 0.5
     command:
-      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--config.file=/etc/prometheus/prometheus.host.yml"
       - "--storage.tsdb.path=/prometheus"
       - "--storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}"
       - "--storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-1GB}"
       - "--web.listen-address=0.0.0.0:9090"
+      # So `POST /-/reload` works: prometheus-reload.path turns a config or
+      # rule change into that request, and without the flag it answers 403.
+      - "--web.enable-lifecycle"
     ports:
       # Host port is configurable because the obvious one can be taken: on `.56`
       # the *arr stack publishes sabnzbd on 127.0.0.1:9090 already, so that host
@@ -124,7 +127,13 @@ services:
       # metrics host is unreachable to it (exit 2, "could not run", every run).
       - "${PROMETHEUS_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"
     volumes:
-      - ./prometheus/prometheus.host.yml:/etc/prometheus/prometheus.yml:ro
+      # The whole directory, not the one file: a bind mount of a single file is
+      # fixed to the inode it had when the container started, so an editor that
+      # writes a replacement file leaves the container reading the old config
+      # however many times it reloads. Mounting the directory means the
+      # container sees whatever the path says now, and prometheus-reload.path
+      # turns that into a reload.
+      - ./prometheus:/etc/prometheus:ro
       # Every file here is loaded by every host that runs this stack, and one of
       # them does not tolerate a host that takes no measurements: `EstateCheckAbsent`
       # in `estate-checks.yml` fires on a series that is *missing*, which is exactly
@@ -137,7 +146,6 @@ services:
       # running Prometheus has no such mount today; settle this before recreating
       # this stack on a host that runs no checks — see docs/container-placement.md
       # §Open items.
-      - ./prometheus/rules:/etc/prometheus/rules:ro
       - metrics_prometheus_data:/prometheus
     depends_on:
       - node-exporter
