@@ -1,0 +1,133 @@
+# ==========================================================================
+# Container cgroup alerts — the `proxy` LXC's own memory ceiling
+# ==========================================================================
+# `proxy` (192.168.1.71) is an LXC container with an 8 GiB memory cgroup and no
+# swap. Its node-exporter reports the *host's* 26.8 GiB, so every rule in
+# host-resources.yml measures a machine that was never short of memory while the
+# container itself sat against its cap: on 2026-11-30 at 01:06 it stopped
+# answering userland for twelve minutes with `memory.events max` at 7.1 million,
+# `sock_throttled` at 42,291, 97.8 % of reclaim direct and 419 million page-cache
+# refaults — and no OOM kill, so nothing restarted and nothing paged.
+#
+# These rules read series the container's own cgroup files publish through
+# node-exporter's textfile collector (`/usr/local/sbin/cgroup-metrics.py`,
+# `container-metrics.timer`), because Prometheus cannot see a cgroup it is not
+# inside of. They are keyed on the series being present, so an estate that does
+# not run that timer stays quiet rather than paging about a measurement it never
+# takes — except `ContainerMetricsStale`, which exists precisely to say the
+# timer stopped.
+#
+# Thresholds are set from what the box actually does: `memory.current` idles at
+# 72 % of the cap and `memory.events{type="max"}` increments about once a second
+# even when healthy, so an alert on *any* max event would be permanently firing.
+# The signals that separated 01:06 from the quiet hours around it were socket
+# throttling (zero in a quiet minute, 42,291 across the incident) and memory PSI
+# inside the cgroup (0.45 % of wall time quiet, the stall itself far above).
+# ==========================================================================
+groups:
+  - name: innotel-container-memory
+    rules:
+      # 90 % of the cap is the point where reclaim turns from background to
+      # direct: the container has nothing left to give without making a process
+      # wait. 15 minutes, because page cache fills to the cap by design and a
+      # transient build is not a leak.
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          max without (job, instance) (innotel_container_memory_current_bytes{container="proxy"})
+            /
+          max without (job, instance) (innotel_container_memory_limit_bytes{container="proxy"}) > 0.90
+        for: 15m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: 'The proxy container is at {{ $value | humanizePercentage }} of its 8 GiB ceiling'
+          description: >-
+            `memory.current` has been above 90 % of `memory.max` for 15 minutes.
+            Page cache counts, so this is not automatically a leak — but this
+            container has no swap, so the next allocation that cannot be
+            reclaimed is a process that blocks. Find what grew with `docker
+            stats` inside `proxy`; the last three times this box stalled the
+            answer was a container growing against a 5 GiB compose limit, not
+            the host.
+
+      # PSI is the measurement that says "stalled" rather than "busy": it counts
+      # wall time in which every task in the cgroup waited on memory. The quiet
+      # reading is 0.45 % (`full avg10`), so 10 % for five minutes is a
+      # container that spends a tenth of its life not running anything.
+      - alert: ContainerMemoryStalled
+        expr: |
+          max without (job, instance, resource, agg) (rate(innotel_container_psi_waiting_seconds_total{container="proxy",resource="memory",agg="full"}[5m])) > 0.10
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: 'The proxy container is stalled on memory {{ $value | humanizePercentage }} of the time'
+          description: >-
+            Memory PSI `full` inside the `proxy` cgroup has averaged above 10 %
+            of wall time for five minutes. This is direct reclaim happening on
+            the allocation path: every process that allocates blocks in the
+            kernel until its own page cache is given back. On 2026-11-30 this
+            state froze systemd, sshd and nginx for twelve minutes while the
+            host kernel kept answering ping — the container is not out of
+            memory, it is out of *free* memory and paying for it in stalls.
+            `docker stats` names the growth; `memory.events` in
+            `/sys/fs/cgroup` shows whether the cap was hit.
+
+      # The one reading that was zero before the stall and 42,291 across it.
+      # `sock_throttled` counts times the kernel refused to grow a socket's
+      # buffers because the cgroup was at its limit — which is why connections
+      # completed their handshake and then never carried a byte.
+      - alert: ContainerSocketThrottled
+        expr: |
+          max without (job, instance, type) (increase(innotel_container_memory_events_total{container="proxy",type="sock_throttled"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: 'The kernel is throttling sockets in the proxy container ({{ $value | humanize }} in 5 minutes)'
+          description: >-
+            `memory.events{type="sock_throttled"}` moved, so the cgroup's
+            socket memory accounting is at its ceiling and the kernel is
+            refusing to grow socket buffers. Clients will see TCP handshakes
+            complete and then hang, which reads as "the proxy is up but dead".
+            This counter was exactly zero in the quiet minutes before the
+            2026-11-30 stall and 42,291 across it. Reduce what the container
+            holds (`docker stats`), or move the metrics stack off it.
+
+      - alert: ContainerOomKill
+        expr: |
+          max without (job, instance, type) (increase(innotel_container_memory_events_total{container="proxy",type="oom_kill"}[5m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: 'The kernel killed {{ $value | humanize }} process(es) inside the proxy container'
+          description: >-
+            `memory.events{type="oom_kill"}` moved inside the `proxy` cgroup: a
+            container was killed by the cgroup OOM killer, not by Docker. The
+            service it belonged to is probably still marked running at the
+            compose level. `dmesg` is not readable from inside this container,
+            so this counter plus `docker events` is the record.
+
+      # A textfile series that stops being updated looks identical to a healthy
+      # one: node-exporter keeps serving the last file. The exporter writes its
+      # own timestamp so the silence is measurable.
+      - alert: ContainerMetricsStale
+        expr: |
+          time() - max without (job, instance) (innotel_container_textfile_timestamp_seconds{container="proxy"}) > 180
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: 'The proxy cgroup exporter has not written for {{ $value | humanizeDuration }}'
+          description: >-
+            `/usr/local/sbin/cgroup-metrics.py` has not refreshed its textfile
+            for more than three minutes, so the container memory rules above are
+            reading a frozen snapshot. Check `systemctl status
+            container-metrics.timer` and `journalctl -u container-metrics` on
+            `proxy` — the failure is usually the timer, not the script.

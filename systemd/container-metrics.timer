@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh the proxy container's cgroup metrics every 30 seconds
+
+[Timer]
+# 30 s: Prometheus scrapes every 15 s, and `ContainerMetricsStale` pages at
+# 180 s, so two missed runs are still well inside the alert's window.
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=5s
+Unit=container-metrics.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,161 @@
+# ==========================================================================
+# promtool unit tests for container-memory.yml
+# ==========================================================================
+# The numbers are the ones measured on `proxy` on 2026-11-30: a quiet minute at
+# 6.1 GB of an 8 GiB cap with `sock_throttled` unchanged, and the stall itself
+# with the container pinned against the ceiling, PSI memory `full` high and
+# sockets being throttled.
+#
+# Run:  promtool test rules extensions/monitoring/prometheus/rules/tests/container-memory.test.yml
+# ==========================================================================
+rule_files:
+  - ../container-memory.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 6.1 GB of 8 GiB, memory PSI at 0.45 % of wall time, no socket throttling.
+  # Everything stays silent, including the staleness rule.
+  - name: a healthy proxy container is quiet
+    interval: 1m
+    input_series:
+      - series: 'innotel_container_memory_current_bytes{container="proxy"}'
+        values: '6102208512x40'
+      - series: 'innotel_container_memory_limit_bytes{container="proxy"}'
+        values: '8589934592x40'
+      - series: 'innotel_container_memory_events_total{container="proxy",type="sock_throttled"}'
+        values: '42291x40'
+      - series: 'innotel_container_memory_events_total{container="proxy",type="oom_kill"}'
+        values: '0x40'
+      - series: 'innotel_container_psi_waiting_seconds_total{container="proxy",resource="memory",agg="full"}'
+        values: '7467228488+0.27x40'
+      - series: 'innotel_container_textfile_timestamp_seconds{container="proxy"}'
+        values: '1796022000x40'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: ContainerMemoryNearLimit
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: ContainerMemoryStalled
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: ContainerSocketThrottled
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: ContainerOomKill
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: ContainerMetricsStale
+        exp_alerts: []
+
+  # 01:06 on 2026-11-30: memory.current at 97 % of the cap, PSI memory `full`
+  # at 66 % of wall time (40 s/min), sockets throttled 60 times a minute.
+  - name: the 2026-11-30 stall on proxy
+    interval: 1m
+    input_series:
+      - series: 'innotel_container_memory_current_bytes{container="proxy"}'
+        values: '8400000000x40'
+      - series: 'innotel_container_memory_limit_bytes{container="proxy"}'
+        values: '8589934592x40'
+      - series: 'innotel_container_memory_events_total{container="proxy",type="sock_throttled"}'
+        values: '1000+60x40'
+      - series: 'innotel_container_memory_events_total{container="proxy",type="oom_kill"}'
+        values: '0x40'
+      - series: 'innotel_container_psi_waiting_seconds_total{container="proxy",resource="memory",agg="full"}'
+        values: '7467228488+40x40'
+      - series: 'innotel_container_textfile_timestamp_seconds{container="proxy"}'
+        values: '1796022000x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ContainerMemoryNearLimit
+        exp_alerts:
+          - exp_labels:
+              container: proxy
+              severity: warning
+              team: platform
+            exp_annotations:
+              summary: 'The proxy container is at 97.79% of its 8 GiB ceiling'
+              description: >-
+                `memory.current` has been above 90 % of `memory.max` for 15
+                minutes. Page cache counts, so this is not automatically a leak
+                — but this container has no swap, so the next allocation that
+                cannot be reclaimed is a process that blocks. Find what grew
+                with `docker stats` inside `proxy`; the last three times this
+                box stalled the answer was a container growing against a 5 GiB
+                compose limit, not the host.
+      - eval_time: 20m
+        alertname: ContainerMemoryStalled
+        exp_alerts:
+          - exp_labels:
+              container: proxy
+              severity: critical
+              team: platform
+            exp_annotations:
+              summary: 'The proxy container is stalled on memory 66.67% of the time'
+              description: >-
+                Memory PSI `full` inside the `proxy` cgroup has averaged above
+                10 % of wall time for five minutes. This is direct reclaim
+                happening on the allocation path: every process that allocates
+                blocks in the kernel until its own page cache is given back. On
+                2026-11-30 this state froze systemd, sshd and nginx for twelve
+                minutes while the host kernel kept answering ping — the
+                container is not out of memory, it is out of *free* memory and
+                paying for it in stalls. `docker stats` names the growth;
+                `memory.events` in `/sys/fs/cgroup` shows whether the cap was
+                hit.
+      - eval_time: 20m
+        alertname: ContainerSocketThrottled
+        exp_alerts:
+          - exp_labels:
+              container: proxy
+              severity: critical
+              team: platform
+            exp_annotations:
+              summary: 'The kernel is throttling sockets in the proxy container (300 in 5 minutes)'
+              description: >-
+                `memory.events{type="sock_throttled"}` moved, so the cgroup's
+                socket memory accounting is at its ceiling and the kernel is
+                refusing to grow socket buffers. Clients will see TCP handshakes
+                complete and then hang, which reads as "the proxy is up but
+                dead". This counter was exactly zero in the quiet minutes before
+                the 2026-11-30 stall and 42,291 across it. Reduce what the
+                container holds (`docker stats`), or move the metrics stack off
+                it.
+      - eval_time: 20m
+        alertname: ContainerOomKill
+        exp_alerts: []
+
+  # The exporter died: the file stops being rewritten, node-exporter keeps
+  # serving the last snapshot, and only the timestamp says so.
+  - name: a stopped exporter is named
+    interval: 1m
+    input_series:
+      - series: 'innotel_container_memory_current_bytes{container="proxy"}'
+        values: '6102208512x40'
+      - series: 'innotel_container_memory_limit_bytes{container="proxy"}'
+        values: '8589934592x40'
+      - series: 'innotel_container_memory_events_total{container="proxy",type="sock_throttled"}'
+        values: '42291x40'
+      - series: 'innotel_container_memory_events_total{container="proxy",type="oom_kill"}'
+        values: '0x40'
+      - series: 'innotel_container_psi_waiting_seconds_total{container="proxy",resource="memory",agg="full"}'
+        values: '7467228488+0.27x40'
+      - series: 'innotel_container_textfile_timestamp_seconds{container="proxy"}'
+        values: '1000x40'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: ContainerMetricsStale
+        exp_alerts:
+          - exp_labels:
+              container: proxy
+              severity: warning
+              team: platform
+            exp_annotations:
+              summary: 'The proxy cgroup exporter has not written for 23m 20s'
+              description: >-
+                `/usr/local/sbin/cgroup-metrics.py` has not refreshed its
+                textfile for more than three minutes, so the container memory
+                rules above are reading a frozen snapshot. Check `systemctl
+                status container-metrics.timer` and `journalctl -u
+                container-metrics` on `proxy` — the failure is usually the
+                timer, not the script.

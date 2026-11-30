@@ -29,10 +29,24 @@ groups:
           summary: "{{ $labels.host }} health report is stale"
           description: "No fresh estate_* report for {{ $labels.host }} in {{ $value | humanizeDuration }} (timer stopped?)."
 
+      # The selector used to be `node_i[0-9]+`, which is every host in the
+      # estate except the one that serves it: `proxy` is scraped as `node_proxy`,
+      # and it also appears as `node` through the compose network. On 2026-11-30
+      # the edge stopped answering userland for twelve minutes and this rule
+      # could not have matched it whatever the window. The pattern is explicit
+      # rather than `node.*` so a future job named `node_foo` is a deliberate
+      # addition, not an accident of naming.
       - alert: EstateHostDown
-        expr: up{job=~"node_i[0-9]+"} == 0
+        expr: up{job=~"node(_i[0-9]+|_proxy)?"} == 0
         for: 5m
         labels:
           severity: critical
         annotations:
           summary: "{{ $labels.instance }} node-exporter unreachable"
+          description: >-
+            The {{ $labels.job }} exporter on {{ $labels.instance }} has not
+            answered five scrapes in a row. On the edge (`node_proxy`) that
+            means the box stopped scheduling userland, not necessarily that it
+            is off: a frozen container still answers ICMP and completes TCP
+            handshakes in the host kernel. The external probe on `coolify` is
+            what sees that state while this Prometheus is frozen with it.

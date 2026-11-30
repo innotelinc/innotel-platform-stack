@@ -1,0 +1,14 @@
+[Unit]
+Description=Probe the public edge every 30 seconds from coolify
+
+[Timer]
+# Three failures at 30 s apart page after 90 s, which is inside the twelve
+# minutes the 2026-11-30 stall went unseen; a healthy edge costs one TCP
+# handshake and a 302.
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=5s
+Unit=edge-probe.service
+
+[Install]
+WantedBy=timers.target

@@ -182,10 +182,12 @@ tests:
             exp_annotations:
               summary: 'Load is 52x the CPU count'
               description: >-
-                Queue depth per CPU has been above 2 for 15 minutes. That is a host
+                Queue depth per CPU has been above 5 for 10 minutes. That is a host
                 with more runnable work than it can execute, which is worth naming
-                before it becomes the reason something else times out. Sustained
-                per-CPU load above 5 is `HostLoadSevere`.
+                before it becomes the reason something else times out. Measured over
+                the fifteen days to 2026-11-30, this fires about five times on the
+                edge and once on a quieter host. Sustained per-CPU load above 20 is
+                `HostLoadSevere`.
       - eval_time: 40m
         alertname: HostLoadSevere
         exp_alerts:
@@ -195,11 +197,18 @@ tests:
             exp_annotations:
               summary: 'Load is 52x the CPU count — the host is not keeping up'
               description: >-
-                Five times the CPU count, for five minutes. `i4` reached **52x** on
-                2026-10-24 and no longer answered a shell reliably. A load this far
-                above capacity is almost never honest work: look for a wedged
-                process or a fork storm first (`ps -eo state,pid,pcpu,args | grep
-                '^D'`, and `node_procs_running` on the same dashboard).
+                Twenty times the CPU count, for five minutes. `i4` reached **52x**
+                on 2026-10-24 and no longer answered a shell reliably. The bar is
+                this high because the history says it has to be: over the fifteen
+                days to 2026-11-30 `proxy` spent five separate ten-minute stretches
+                above 5x per CPU and four above 20x, so a lower line pages about
+                ordinary docker builds. A load this far above capacity is almost
+                never honest work: look for a wedged process or a fork storm first
+                (`ps -eo state,pid,pcpu,args | grep '^D'`, and `node_procs_running`
+                on the same dashboard). The twelve-minute 2026-11-30 stall peaked at
+                **10x for two minutes** — below this line, which is why the rules
+                for that shape are `HostProcsBlocked` and the cgroup PSI/socket
+                alerts, not this one.
       - eval_time: 40m
         alertname: HostRunQueueDeep
         exp_alerts:
@@ -313,11 +322,18 @@ tests:
             exp_annotations:
               summary: 'Load is 52x the CPU count — the host is not keeping up'
               description: >-
-                Five times the CPU count, for five minutes. `i4` reached **52x** on
-                2026-10-24 and no longer answered a shell reliably. A load this far
-                above capacity is almost never honest work: look for a wedged
-                process or a fork storm first (`ps -eo state,pid,pcpu,args | grep
-                '^D'`, and `node_procs_running` on the same dashboard).
+                Twenty times the CPU count, for five minutes. `i4` reached **52x**
+                on 2026-10-24 and no longer answered a shell reliably. The bar is
+                this high because the history says it has to be: over the fifteen
+                days to 2026-11-30 `proxy` spent five separate ten-minute stretches
+                above 5x per CPU and four above 20x, so a lower line pages about
+                ordinary docker builds. A load this far above capacity is almost
+                never honest work: look for a wedged process or a fork storm first
+                (`ps -eo state,pid,pcpu,args | grep '^D'`, and `node_procs_running`
+                on the same dashboard). The twelve-minute 2026-11-30 stall peaked at
+                **10x for two minutes** — below this line, which is why the rules
+                for that shape are `HostProcsBlocked` and the cgroup PSI/socket
+                alerts, not this one.
       # 20 runnable on two cores is 10 per CPU — past the line, and this is the
       # reading that names a fork storm rather than honest work.
       - eval_time: 40m
@@ -458,12 +474,82 @@ tests:
             exp_annotations:
               summary: '11 processes are stuck in uninterruptible sleep'
               description: >-
-                Ten or more processes have been in `D` for 10 minutes. `SIGTERM`
+                Ten or more processes have been in `D` for 2 minutes. `SIGTERM`
                 cannot reach a process in `D`, so this is the state where a service
                 looks hung and a restart appears to do nothing. Check the block
                 device and any network mount first (`dmesg -T | tail`, `cat
                 /proc/<pid>/stack`); a single session accumulating hours in `D` is
                 what `scripts/reap-wedged-agents.py` exists to end.
       - eval_time: 40m
+        alertname: HostLoadHigh
+        exp_alerts: []
+
+  # A genuinely overloaded host, measured: 44 on two cores (22x) and 11
+  # processes in `D`. The blocked rule names it after two minutes; the severe
+  # load rule after five; the warning still needs its ten. This is the shape the
+  # backtest left standing: a load alert on this estate has to mean far past
+  # capacity, because `proxy` spends ordinary afternoons at 10x.
+  - name: a saturated host pages on blocked processes then load
+    interval: 1m
+    input_series:
+      - series: 'node_memory_MemTotal_bytes'
+        values: '8589934592x40'
+      - series: 'node_memory_MemAvailable_bytes'
+        values: '4294967296x40'
+      - series: 'node_memory_SwapTotal_bytes'
+        values: '0x40'
+      - series: 'node_memory_SwapFree_bytes'
+        values: '0x40'
+      - series: 'node_load1'
+        values: '44x40'
+      - series: 'node_procs_running'
+        values: '3x40'
+      - series: 'node_procs_blocked'
+        values: '11x40'
+      - series: 'node_pressure_memory_waiting_seconds_total'
+        values: '0+1x40'
+      - series: 'node_cpu_seconds_total{mode="idle",cpu="0"}'
+        values: '0+60x40'
+      - series: 'node_cpu_seconds_total{mode="idle",cpu="1"}'
+        values: '0+60x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: HostLoadSevere
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: platform
+            exp_annotations:
+              summary: 'Load is 22x the CPU count — the host is not keeping up'
+              description: >-
+                Twenty times the CPU count, for five minutes. `i4` reached **52x**
+                on 2026-10-24 and no longer answered a shell reliably. The bar is
+                this high because the history says it has to be: over the fifteen
+                days to 2026-11-30 `proxy` spent five separate ten-minute stretches
+                above 5x per CPU and four above 20x, so a lower line pages about
+                ordinary docker builds. A load this far above capacity is almost
+                never honest work: look for a wedged process or a fork storm first
+                (`ps -eo state,pid,pcpu,args | grep '^D'`, and `node_procs_running`
+                on the same dashboard). The twelve-minute 2026-11-30 stall peaked at
+                **10x for two minutes** — below this line, which is why the rules
+                for that shape are `HostProcsBlocked` and the cgroup PSI/socket
+                alerts, not this one.
+      - eval_time: 6m
+        alertname: HostProcsBlocked
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              summary: '11 processes are stuck in uninterruptible sleep'
+              description: >-
+                Ten or more processes have been in `D` for 2 minutes. `SIGTERM`
+                cannot reach a process in `D`, so this is the state where a service
+                looks hung and a restart appears to do nothing. Check the block
+                device and any network mount first (`dmesg -T | tail`, `cat
+                /proc/<pid>/stack`); a single session accumulating hours in `D` is
+                what `scripts/reap-wedged-agents.py` exists to end.
+      # Six minutes is not yet ten: the warning keeps its own window.
+      - eval_time: 6m
         alertname: HostLoadHigh
         exp_alerts: []

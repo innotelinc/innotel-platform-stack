@@ -18,6 +18,26 @@
 # degrades, and that is allowed; a box that is *thrashing* stops answering, and
 # that is what these fire on.
 #
+# 2026-11-30 is the other half of that lesson. `proxy` (192.168.1.71) stopped
+# answering userland for twelve minutes at 01:06 while still answering ICMP, and
+# both of the lines below that should have named it sat above threshold for less
+# time than their windows allowed: per-CPU load went 5 -> 10 and decayed below
+# the 5x line in four minutes, blocked processes peaked at 19 but were above 10
+# for eight. A window longer than the event is a rule that reports history.
+#
+# Both rules were then replayed over the fifteen days of history this
+# Prometheus keeps (2026-11-15 .. 2026-11-30, 60 s resolution). The blocked line
+# at `>10` for two minutes produced three to five episodes across the estate, all
+# of them on 27-28 Nov during the ZFS work — quiet enough to keep. The load line
+# did not survive the same test: at 3x per CPU for two minutes it would have
+# fired **68 times in fifteen days** on `proxy`, because that box's own p99 is
+# 6.9x and it reaches 20x for five minutes four times in the same window. A
+# threshold that catches the 01:06 stall (10x, two minutes) is inside `proxy`'s
+# ordinary distribution, so the load lines were raised to the values the history
+# supports and the stall is named by `HostProcsBlocked` and the cgroup rules in
+# container-memory.yml instead. A load alert on this estate means the box is
+# genuinely beyond capacity, not that it had a bad minute.
+#
 # Thresholds carry two guards that matter:
 #   - every rule is keyed on node-exporter series being PRESENT, so a host that
 #     runs this rules file without a node-exporter stays quiet rather than
@@ -145,22 +165,24 @@ groups:
       # four, and a load of 8 means something different on each.
       - alert: HostLoadHigh
         expr: |
-          node_load1 / count without (cpu, mode) (node_cpu_seconds_total{mode="idle"}) > 2
-        for: 15m
+          node_load1 / count without (cpu, mode) (node_cpu_seconds_total{mode="idle"}) > 5
+        for: 10m
         labels:
           severity: warning
           team: platform
         annotations:
           summary: 'Load is {{ $value | humanize }}x the CPU count'
           description: >-
-            Queue depth per CPU has been above 2 for 15 minutes. That is a host
+            Queue depth per CPU has been above 5 for 10 minutes. That is a host
             with more runnable work than it can execute, which is worth naming
-            before it becomes the reason something else times out. Sustained
-            per-CPU load above 5 is `HostLoadSevere`.
+            before it becomes the reason something else times out. Measured over
+            the fifteen days to 2026-11-30, this fires about five times on the
+            edge and once on a quieter host. Sustained per-CPU load above 20 is
+            `HostLoadSevere`.
 
       - alert: HostLoadSevere
         expr: |
-          node_load1 / count without (cpu, mode) (node_cpu_seconds_total{mode="idle"}) > 5
+          node_load1 / count without (cpu, mode) (node_cpu_seconds_total{mode="idle"}) > 20
         for: 5m
         labels:
           severity: critical
@@ -168,11 +190,18 @@ groups:
         annotations:
           summary: 'Load is {{ $value | humanize }}x the CPU count — the host is not keeping up'
           description: >-
-            Five times the CPU count, for five minutes. `i4` reached **52x** on
-            2026-10-24 and no longer answered a shell reliably. A load this far
-            above capacity is almost never honest work: look for a wedged
-            process or a fork storm first (`ps -eo state,pid,pcpu,args | grep
-            '^D'`, and `node_procs_running` on the same dashboard).
+            Twenty times the CPU count, for five minutes. `i4` reached **52x**
+            on 2026-10-24 and no longer answered a shell reliably. The bar is
+            this high because the history says it has to be: over the fifteen
+            days to 2026-11-30 `proxy` spent five separate ten-minute stretches
+            above 5x per CPU and four above 20x, so a lower line pages about
+            ordinary docker builds. A load this far above capacity is almost
+            never honest work: look for a wedged process or a fork storm first
+            (`ps -eo state,pid,pcpu,args | grep '^D'`, and `node_procs_running`
+            on the same dashboard). The twelve-minute 2026-11-30 stall peaked at
+            **10x for two minutes** — below this line, which is why the rules
+            for that shape are `HostProcsBlocked` and the cgroup PSI/socket
+            alerts, not this one.
 
       # The run queue is the other half of the load reading, and it is the one
       # that named the incident: 105 runnable threads on a two-CPU host, most of
@@ -200,14 +229,14 @@ groups:
       # ten for ten minutes is a device or a filesystem that is not returning.
       - alert: HostProcsBlocked
         expr: node_procs_blocked > 10
-        for: 10m
+        for: 2m
         labels:
           severity: warning
           team: platform
         annotations:
           summary: '{{ $value | humanize }} processes are stuck in uninterruptible sleep'
           description: >-
-            Ten or more processes have been in `D` for 10 minutes. `SIGTERM`
+            Ten or more processes have been in `D` for 2 minutes. `SIGTERM`
             cannot reach a process in `D`, so this is the state where a service
             looks hung and a restart appears to do nothing. Check the block
             device and any network mount first (`dmesg -T | tail`, `cat
