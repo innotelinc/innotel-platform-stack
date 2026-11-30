@@ -10,9 +10,12 @@ promise — plus the one normalisation that decides whether a name is asked twic
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
@@ -107,6 +110,40 @@ class NormalisationTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(asked, [dns.CONTROL, "mixed.example"])
         self.assertEqual(findings[0]["domain"], "mixed.example")
+
+
+class AddressFamilyTest(unittest.TestCase):
+    """A name is not dead because the IPv4 query came back empty.
+
+    `dig +short A` on a name that publishes only an AAAA prints nothing, and the check
+    asked exactly that until 2026-11-29. The fake `dig` here answers only when it is asked
+    for AAAA, so these fail if the check ever goes back to asking one family.
+    """
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.asked = Path(self.directory.name) / "asked"
+        script = Path(self.directory.name) / "dig"
+        script.write_text(
+            "#!/bin/sh\n"
+            f'for arg in "$@"; do case "$arg" in A|AAAA) echo "$arg" >> "{self.asked}";; esac; done\n'
+            'case " $* " in *" AAAA "*) echo 2001:db8::71;; esac\n',
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+
+    def _resolve(self, name):
+        path = self.directory.name + os.pathsep + os.environ.get("PATH", "")
+        with mock.patch.dict(os.environ, {"PATH": path}):
+            return dns.resolve_with_dig(name)
+
+    def test_both_families_are_asked(self):
+        self._resolve("v6.example")
+        self.assertEqual(self.asked.read_text(encoding="utf-8").split(), ["A", "AAAA"])
+
+    def test_a_name_that_answers_only_in_aaaa_is_not_dead(self):
+        self.assertEqual(self._resolve("v6.example"), ["2001:db8::71"])
 
 
 if __name__ == "__main__":

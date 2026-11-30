@@ -257,3 +257,15 @@ three hundred dead doors when the resolver itself is silent.
 It is deliberately read-only. Where a missing name should point is a DNS decision — the
 zone's apex here, not a container — so the fix is a record somebody writes, and the check's
 job is to make sure the next one is found in half an hour rather than by hand.
+
+The check asks both `A` and `AAAA`. A name that publishes only an IPv6 address answers
+`dig +short A` with silence, and reading that silence as a dead door would fail a name
+that is up — the one kind of finding a check cannot afford. `getaddrinfo`, the fallback
+when `dig` is not installed, already returns both.
+
+On the dashboard it needs no panel of its own. `Status, failures, warnings and notes by
+check` and `What the checks noticed` query the shared metric family with no check filter,
+so the new row and its wildcard note appear as soon as the check publishes. The dedicated
+panels are for checks that publish a metric beyond the shared ones — vault, mail auth,
+DMARC, music on hold. What does move with every check is the `Checks reporting`
+threshold, which counts the unit's ExecStart lines and now reads 48.

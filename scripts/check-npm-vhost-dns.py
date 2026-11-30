@@ -22,9 +22,9 @@ WHAT IT CHECKS
 --------------
 For every **enabled** proxy host and redirection host in NPM, every `domain_names` entry:
 
-  1. RESOLVES — the name has at least one address from the resolver the edge uses. A name
-     with no answer is a `dead_name` failure: the row, the generated file and the target
-     can all be right while a browser gets NXDOMAIN.
+  1. RESOLVES — the name has at least one address, IPv4 or IPv6, from the resolver the
+     edge uses. A name with no answer in either family is a `dead_name` failure: the row,
+     the generated file and the target can all be right while a browser gets NXDOMAIN.
 
   2. THE RESOLVER ANSWERS — the control name (`innotel.us`) is resolved first. If it does
      not answer, the run is exit 2 and says nothing about the other names: a resolver that
@@ -170,24 +170,34 @@ def _is_address(value: str) -> bool:
     return True
 
 
+#: The families a browser may reach the name over. Asking only `A` reads a name that
+#: publishes only an AAAA as no name at all — a live door reported as a dead one.
+FAMILIES = ("A", "AAAA")
+
+
 def resolve_with_dig(name: str) -> list[str] | None:
-    """Addresses from `dig`, or None when it is not installed.
+    """Addresses of every family from `dig`, or None when it is not installed.
 
     Asking DNS rather than `getaddrinfo` keeps `/etc/hosts` out of the answer: inside the
     edge container the host's own file answers `proxy.innotel.us` with `127.0.1.1`, which
     would read as a resolved name for a reason no client shares.
+
+    Both families are asked. A name that answers only in AAAA is a door to every IPv6
+    client that asks for it, so silence to `A` alone is not yet a finding.
     """
     dig = shutil.which("dig")
     if dig is None:
         return None
-    try:
-        result = subprocess.run(
-            [dig, "+short", "+time=3", "+tries=1", "A", name],
-            capture_output=True, text=True, timeout=8, check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return []
-    answers = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    answers: list[str] = []
+    for family in FAMILIES:
+        try:
+            result = subprocess.run(
+                [dig, "+short", "+time=3", "+tries=1", family, name],
+                capture_output=True, text=True, timeout=8, check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return []
+        answers.extend(line.strip() for line in result.stdout.splitlines() if line.strip())
     # `+short` prints a CNAME chain's names beside its addresses; only addresses answer this.
     return sorted({answer for answer in answers if _is_address(answer)})
 
