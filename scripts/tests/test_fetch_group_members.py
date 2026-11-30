@@ -77,8 +77,12 @@ class CloneTests(unittest.TestCase):
         (origin / "docker-compose.yml").write_text("services:\n  x:\n    image: x:1\n")
         run = ["git", "-C", str(origin), "add", "docker-compose.yml"]
         subprocess.run(run, check=True)
+        # A throwaway remote with a fake identity: on a host that carries the estate's
+        # global hooks (`core.hookspath`), the author guard refuses `t <t@t>` outright.
+        # The opt-out is the hook's own, and it is scoped to this scratch repo.
         subprocess.run(
             ["git", "-C", str(origin), "-c", "user.name=t", "-c", "user.email=t@t",
+             "-c", "estate.allowForeignAuthor=true",
              "commit", "--quiet", "-m", "x"], check=True)
 
     def test_a_clone_lands_in_the_group_layout(self):

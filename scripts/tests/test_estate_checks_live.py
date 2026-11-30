@@ -280,8 +280,12 @@ KNOWN_REMOTES = [I1, I2, I3, I4]
 def _inventory_rules(pools=None, remotes=None) -> dict:
     # These mirror `POOLS` in the check, host for host: a fixture that lists fewer pools
     # than the inventory names turns every clean case into a "missing pool" warning.
-    pools = pools or {"i1": ["incus", "tank"], "i2": ["fast"],
-                      "i3": ["incus", "tank"], "i4": ["default", "tank"]}
+    # Measured 2026-11-29, after the i2/i4 rebuild: `fast`, `incus` and `default` went
+    # with the old hosts and `tank` is the only pool left on either. The fixture had
+    # kept the pre-rebuild rows, so the clean case failed on pools the check had
+    # already been told about.
+    pools = pools or {"i1": ["incus", "tank"], "i2": ["tank"],
+                      "i3": ["incus", "tank"], "i4": ["tank"]}
     remotes = remotes or {host: list(KNOWN_REMOTES) for host in INVENTORY_HOSTS}
     rules = {}
     for host, target in INVENTORY_HOSTS.items():
