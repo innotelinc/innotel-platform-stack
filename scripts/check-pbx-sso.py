@@ -31,8 +31,11 @@ WHAT IT ASSERTS
 ---------------
   1. every FreePBX GUI name's NPM host still has `location /admin` with the five
      `X-authentik-*` proxy headers inside it, and the gate at server level;
-  2. `pbx.innotel.site` (the Asterisk Console) still calls the PBX outpost and signs in
-     through its own name, not the zone's;
+  2. `pbx.innotel.site` (the Asterisk Console) is still not usable anonymously. It is
+     self-gated since 2026-11-29 — NPM carries no gate for it, and its own session layer
+     refuses `/api/*` (only `/api/health` is public, for the edge's probe). A gate that
+     reappears on the NPM host with no outpost behind it is the half-restored state that
+     locks everyone out, and it is a failure here;
   3. `gui_auth.php` still carries the marker, the break-glass path, and the session
      guard on the break-glass 403;
   4. `:8083` is still LAN-only — `raw PREROUTING` returns 192.168.1.0/24 and drops the
@@ -59,9 +62,11 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import ssl
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -87,9 +92,16 @@ GUI_NAMES = (
 )
 
 CONSOLE_NAME = "pbx.innotel.site"
-#: The dedicated outpost that carries only the console provider, so the `authentik Admins`
-#: binding can be enforced. The zone outpost cannot enforce it (domain mode).
-CONSOLE_OUTPOST = "authentik-pbx-outpost:9000"
+#: Where the console answers the way a client reaches it. It is self-gated since
+#: 2026-11-29: the console was rebuilt with its own session layer and the Authentik path
+#: (provider 73, app `innotel-pbx-console`, the `authentik-pbx-outpost` container) was
+#: retired with it, so NPM host 410 carries no gate.
+CONSOLE_URL = f"https://{CONSOLE_NAME}"
+#: API paths that must refuse an anonymous client, and the one that must answer. `/` is a
+#: single-page app and answers 200 on every path, so a page probe cannot tell a login
+#: screen from the console; the API is what carries the property.
+CONSOLE_CLOSED_APIS = ("/api/session", "/api/instances")
+CONSOLE_OPEN_API = "/api/health"
 
 SHIM_MARKER = "Sign-in is managed by Cerulean Authentik"
 BREAK_GLASS = "/run/freepbx-sso-break-glass"
@@ -182,22 +194,63 @@ def check_gui_host(hosts: list[dict], name: str) -> list[str]:
     return failures
 
 
-def check_console_host(hosts: list[dict]) -> list[str]:
-    """The console keeps its own outpost and its own sign-in name."""
+def probe(url: str, timeout: int = 15) -> int | None:
+    """An anonymous GET's status, without following a redirect.
+
+    The console's certificate is the estate's own and this check is about the door, not
+    the chain, so verification is off — a bad chain is `check-edge-*`' question.
+    """
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):  # noqa: ANN002, ANN003, D102
+            return None
+
+    opener = urllib.request.build_opener(
+        NoRedirect, urllib.request.HTTPSHandler(context=context))
+    try:
+        with opener.open(url, timeout=timeout) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+    except (urllib.error.URLError, OSError):
+        return None
+
+
+def check_console(hosts: list[dict]) -> list[str]:
+    """The console is self-gated: NPM only proxies, the console closes its own API.
+
+    On 2026-11-29 the console was rebuilt with a session layer of its own and the
+    Authentik path was retired with it — provider 73, app `innotel-pbx-console` and the
+    dedicated `authentik-pbx-outpost` are gone from Authentik, and NPM host 410 carries
+    no gate. The property that matters is unchanged (an anonymous client cannot use the
+    console), but it now lives in the application, so that is what is asserted. A gate
+    that reappears on 410 with no outpost behind it is the half-restored state that locks
+    everybody out, and it is a failure here rather than a pass.
+    """
     config = host_for(hosts, CONSOLE_NAME).get("advanced_config") or ""
     failures = []
-    outpost = location_block(config, "location /outpost.goauthentik.io")
-    if CONSOLE_OUTPOST not in outpost:
-        failures.append(f"{CONSOLE_NAME}: `location /outpost.goauthentik.io` does not proxy "
-                        f"to {CONSOLE_OUTPOST}; the zone outpost cannot enforce the "
-                        "`authentik Admins` binding")
-    signin = location_block(config, "location @goauthentik_proxy_signin")
-    if f"https://{CONSOLE_NAME}/outpost.goauthentik.io/start" not in signin:
-        failures.append(f"{CONSOLE_NAME}: sign-in does not return through "
-                        f"https://{CONSOLE_NAME}/outpost.goauthentik.io/start — the "
-                        "console is using another domain's outpost")
-    if "auth_request /outpost.goauthentik.io/auth/nginx;" not in config:
-        failures.append(f"{CONSOLE_NAME}: no Authentik gate on the console")
+    if ("auth_request /outpost.goauthentik.io" in config
+            or "location /outpost.goauthentik.io" in config):
+        failures.append(f"{CONSOLE_NAME}: the NPM host carries an Authentik gate again, but "
+                        "the console has been self-gated since 2026-11-29 and its dedicated "
+                        "outpost no longer exists in Authentik — restore provider 73, the "
+                        "outpost and this check together, or remove the gate")
+    for path in CONSOLE_CLOSED_APIS:
+        code = probe(CONSOLE_URL + path)
+        if code is None:
+            raise Unreadable(f"{CONSOLE_URL}{path} did not answer")
+        if code not in (401, 403):
+            failures.append(f"{CONSOLE_NAME}: {path} answered {code} anonymously — the "
+                            "console's session layer is not closing its API")
+    code = probe(CONSOLE_URL + CONSOLE_OPEN_API)
+    if code is None:
+        raise Unreadable(f"{CONSOLE_URL}{CONSOLE_OPEN_API} did not answer")
+    if code != 200:
+        failures.append(f"{CONSOLE_NAME}: {CONSOLE_OPEN_API} answered {code} — the edge's "
+                        "health probe has no door")
     return failures
 
 
@@ -353,11 +406,16 @@ def main(argv: list[str] | None = None) -> int:
         for message in found:
             fail("gui_headers", message)
         print(f"{'FAIL' if found else 'PASS'}  {name:24} location /admin forwards identity")
-    found = check_console_host(hosts)
+    try:
+        found = check_console(hosts)
+    except Unreadable as error:
+        print(f"FAIL  {error}", file=sys.stderr)
+        publish(False)
+        return 2
     failures += found
     for message in found:
-        fail("console_outpost", message)
-    print(f"{'FAIL' if found else 'PASS'}  {CONSOLE_NAME:24} own outpost and sign-in name")
+        fail("console_auth", message)
+    print(f"{'FAIL' if found else 'PASS'}  {CONSOLE_NAME:24} self-gated, API closed")
 
     try:
         container = args.container or container_on(args.pbx, args.ssh_key)
@@ -393,8 +451,8 @@ def main(argv: list[str] | None = None) -> int:
     for warning in warnings:
         print(f"WARN  {warning}")
     print()
-    print("the PBX signs in through Authentik only" if not failures
-          else f"{len(failures)} assertion(s) no longer hold")
+    print("the PBX GUI signs in through Authentik only, and the console self-gates"
+          if not failures else f"{len(failures)} assertion(s) no longer hold")
     publish(True)
     return 0 if not failures else 1
 

@@ -14,13 +14,17 @@ Documentation=https://github.com/innotelinc/innotel-platform-stack/blob/main/doc
 #
 # It runs on the edge: the NPM API token (`/root/.npm-token`) and the key to the PBX host
 # both live here, and the drill probes the public name as a client would.
+#
+# The name it drills is a FreePBX GUI name. `pbx.innotel.site` (the Asterisk Console) is
+# self-gated since 2026-11-29 and has no outpost location for the drill to close, so it
+# cannot be drilled; it was the name here until then.
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/innotel/estate-checks
-ExecStart=/usr/bin/python3 /opt/innotel/estate-checks/drill-pbx-breakglass.py --name pbx.innotel.site --token-file /root/.npm-token --ssh-key /root/.ssh/id_ed25519
+ExecStart=/usr/bin/python3 /opt/innotel/estate-checks/drill-pbx-breakglass.py --name pbx.telno.services --token-file /root/.npm-token --ssh-key /root/.ssh/id_ed25519
 # Long enough for the five measurements and the restore, short enough that a hung run does
 # not sit in `activating` until the next month's timer fires behind it.
 TimeoutStartSec=300
