@@ -36,6 +36,15 @@ It is a *reconciler*, not an alarm: the alarm is `check-pbx-console.py`, which a
 link is live and publishes a textfile for the estate's rules. Between this running every
 ten minutes and that running every thirty, a reset shows up as one late check at worst.
 
+It also repairs the one thing a redeploy breaks silently: the console is recreated with
+`ADMIN_PASSWORD` in its environment and the **older** hash still on its volume, so every
+login answers 401 and this job used to stop at "could not start" while looking perfectly
+scheduled. Measured twice on 2026-11-30. When the login is refused, the job reads the
+accounts the database actually holds (the image has named the admin both `admin` and
+`admin@innotel.us`), puts the environment's password into that account from inside the
+container, and says which one it moved — never the secret. What it cannot do is stop a
+redeploy from doing it again; that is a start-up hook in the image, not a consumer of it.
+
 Run it on the edge (it reads the console's admin password from its container over ssh, the
 same way the check does, and calls the console's published port):
 
@@ -52,6 +61,7 @@ from __future__ import annotations
 import argparse
 import http.cookiejar
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -65,6 +75,12 @@ AMI_PORT = 5038
 FIELDS = ("ami_host", "ami_port")
 #: The two it does not — read only to ask AMI whether it accepts them.
 CREDENTIAL = ("ami_user", "ami_secret")
+
+# The console image seeds its admin as this address rather than a bare `admin`;
+# a deployment that recreates the container keeps the address, not the old name.
+CONSOLE_USER = "admin@innotel.us"
+#: What an account name may look like before it is put in a command line.
+CONSOLE_NAME = re.compile(r"[A-Za-z0-9@._+-]+")
 
 
 class Unreadable(Exception):
@@ -105,6 +121,71 @@ def console_container(pbx: str, ssh_key: str | None) -> str:
     return names[0]
 
 
+def run_any(command: list[str], timeout: int = 25) -> tuple[int, str]:
+    """Run a command and return (exit status, output) without raising on a non-zero exit.
+
+    The console's own setter uses a non-zero exit to *name the accounts that exist*, which
+    is the one signal this job needs and cannot get any other way without knowing the
+    image's database path.
+    """
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Unreadable(f"{' '.join(command[:3])}…: {error}") from error
+    return done.returncode, (done.stdout or "") + (done.stderr or "")
+
+
+def console_users(pbx: str, container: str, ssh_key: str | None) -> list[str]:
+    """The accounts the console actually holds, asked of the console's own setter.
+
+    The image seeds its admin as an address (`admin@innotel.us`), and it has been a bare
+    `admin`; a reconciler that hard-codes either name stops working the day the other is
+    deployed. Probing with a name that cannot exist makes the setter print the ones that do
+    ("No user '__probe__'. Existing: ..."), which is stable across the image's migrations.
+    """
+    # The password is long enough to pass the setter's own validation; the name cannot
+    # exist, which is what makes it print the ones that do.
+    _, output = run_any(ssh_command(
+        pbx, f"docker exec {container} node server/set-password.js __no_such_user__ "
+             f"no-such-password-probe",
+        ssh_key))
+    found = re.search(r"Existing:\s*(.+)", output)
+    if not found:
+        lines = [line.strip() for line in output.splitlines() if line.strip()]
+        raise Unreadable(f"{container}: could not read the console's accounts: "
+                         f"{lines[-1] if lines else 'no output'}")
+    return [name.strip() for name in found.group(1).split(",") if name.strip()]
+
+
+def set_console_password(pbx: str, container: str, user: str, ssh_key: str | None) -> None:
+    """Put the container's `ADMIN_PASSWORD` into `user`, inside the container.
+
+    The secret is expanded by the container's own shell, so it never appears in an argument
+    list on the PBX host or in this process's argv.
+    """
+    if not CONSOLE_NAME.fullmatch(user):
+        raise Unreadable(f"{container}: refusing to set a password for {user!r}")
+    run(ssh_command(
+        pbx, f'docker exec {container} sh -lc '
+             f"'node server/set-password.js {user} \"$ADMIN_PASSWORD\"'", ssh_key))
+
+
+def align_console_password(pbx: str, container: str, ssh_key: str | None,
+                           preferred: str = CONSOLE_USER) -> str:
+    """Make the console's stored password match the one its deployment carries.
+
+    A redeploy recreates the container with `ADMIN_PASSWORD` in its environment and the
+    older hash still on the volume, so every login answers 401 and the pin job silently
+    stops holding. The environment is the deployed truth; the volume is what has to move.
+    """
+    users = console_users(pbx, container, ssh_key)
+    if not users:
+        raise Unreadable(f"{container}: the console holds no account to align")
+    user = preferred if preferred in users else users[0]
+    set_console_password(pbx, container, user, ssh_key)
+    return user
+
+
 def admin_password(pbx: str, container: str, ssh_key: str | None) -> str:
     """The console's own admin password, from its container environment. Never printed."""
     env = run(ssh_command(
@@ -116,11 +197,6 @@ def admin_password(pbx: str, container: str, ssh_key: str | None) -> str:
             return value
     raise Unreadable(f"{container}: no ADMIN_PASSWORD in its environment, so its settings "
                      "cannot be read or written")
-
-
-# The console image seeds its admin as this address rather than a bare `admin`;
-# a deployment that recreates the container keeps the address, not the old name.
-CONSOLE_USER = "admin@innotel.us"
 
 
 class Console:
@@ -236,9 +312,22 @@ def main(argv: list[str] | None = None) -> int:
     wanted = {"ami_host": args.ami_host, "ami_port": str(args.ami_port)}
     try:
         container = console_container(args.pbx, args.ssh_key)
-        console = Console(f"http://{args.pbx}:{CONSOLE_PORT}",
-                          admin_password(args.pbx, container, args.ssh_key),
-                          args.console_user)
+        password = admin_password(args.pbx, container, args.ssh_key)
+        try:
+            console = Console(f"http://{args.pbx}:{CONSOLE_PORT}", password,
+                              args.console_user)
+        except Unreadable as error:
+            if "auth/login" not in str(error):
+                raise
+            if args.dry_run:
+                raise Unreadable(
+                    f"{error} — the stored password no longer matches ADMIN_PASSWORD; "
+                    "a real run would re-apply it") from error
+            user = align_console_password(args.pbx, container, args.ssh_key,
+                                          args.console_user)
+            print(f"ensure-console-ami: {container}: re-applied ADMIN_PASSWORD for {user} — "
+                  "a redeploy had left the stored hash behind")
+            console = Console(f"http://{args.pbx}:{CONSOLE_PORT}", password, user)
         stored = console.settings()
     except Unreadable as error:
         print(f"ensure-console-ami: {error}", file=sys.stderr)
