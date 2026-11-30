@@ -120,7 +120,7 @@ byte, with the units that run them in `systemd/`.
 |---|---|---|
 | `../../scripts/host-health` | `/usr/local/sbin/host-health` on i1, i2, i3 and i5 | `host-health.timer`, every minute: storage and container metrics for node-exporter |
 | `../../scripts/estate-timer-audit` | `/usr/local/sbin/estate-timer-audit` on i1 and i4 | `estate-timer-audit.timer`, daily: timers that are failing, silent or idle |
-| `../../scripts/media-sync.sh` | `/usr/local/sbin/media-sync.sh` | `media-sync.timer`: one rsync delta pass to i2 (`192.168.1.52:22`) |
+| `../../scripts/media-sync.sh` | `/usr/local/sbin/media-sync.sh` | retired 2026-11-30 with `media-sync.timer` — the library moved to i5, see `hosts/i5/README.md` |
 | `../../scripts/coolify-watch.sh` | `/root/coolify-watch.sh` | `coolify-watch.timer`: `https://deploy.innotel.us/api/v1/health` every three minutes |
 | `../../scripts/hub-watchdog.sh` | `/root/hub-watchdog.sh` | `hub-watchdog.timer`: the claude-mem hub on `127.0.0.1:37700` |
 | `../../scripts/monarch-start-catcher.py` | `/usr/local/sbin/monarch-start-catcher.py` | `monarch-start-catcher.service`: records the client behind an `incus start` |
@@ -134,3 +134,12 @@ until this pass — i1's four among them — and `check-unit-drift.py` compares 
 how they were found. `signara-schema-health` carries a second one, `zz-retry.conf`, because at
 boot the signara postgres container is not ready yet. `check-unit-drift.py` compares the units; it does not compare the scripts, so
 a change made to one of these on a host has to be copied back here.
+
+## The media library left, and the mirror with it (2026-11-30)
+
+`/tank/media-downloads` here was the source `media-sync.timer` mirrored to i2 every thirty
+minutes. `monarch` moved to i5 and reads i5's own library, so this copy stopped being anything
+but a stale duplicate: its newest file was 2026-11-16, all 266 of its files were present on i5
+with identical sizes, and no container on this host mounted it. The dataset and the timer were
+retired together — the timer because the thing it copied had already moved, the dataset because
+freeing 135 G is the point of not keeping three copies of one library.
