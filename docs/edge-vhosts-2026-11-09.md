@@ -229,3 +229,31 @@ Two things follow, both deliberate rather than collateral:
   `iptv.innotel.us`, because its assertions are about that publish — `/web/` answers 200
   naming Jellyfin, `/Branding/Splashscreen` answers the 344 514-byte Gizmo splash — and not
   about a particular name. Both doors answered identically to `tv`'s before the change.
+
+## 2026-11-29 — a vhost is not a door until its name resolves
+
+`app.monarch.innotel.us` was complete in every copy the estate keeps: an NPM row, a
+generated file, a certificate from `*.monarch.innotel.us`, and a target that answered 200
+when asked by `Host`. It had no DNS record. The wildcard covered its siblings and not it,
+so the door worked for anybody who typed the name and existed for nobody who looked it up.
+
+None of the checks above could see that, because each of them starts from a name:
+`check-edge-vhost-targets.py` asks whether the target in the file answers,
+`check-edge-vhost-pins.py` compares the pinned rows, and `check-edge-front-door.py` asks
+who answers a name it was handed. A name that is missing from DNS is on none of those
+lists.
+
+Auditing the rest of NPM's ~300 enabled names found one more the same afternoon: row 185
+`grafana.pbx.it.com`, enabled since 2026-09-18, forwarding to a live Grafana, with no
+record in `pbx.it.com` either. Both are now records — `app.monarch.innotel.us CNAME
+innotel.us` and `grafana.pbx.it.com A 73.68.203.71`, the shape their siblings use.
+
+`check-npm-vhost-dns.py` is the standing version of that audit. It asks NPM for every
+enabled proxy host and redirection host and resolves each name through the edge's resolver;
+a name with no address fails, a wildcard is a note, an enabled row with no name is a
+warning. It resolves a control name (`innotel.us`) first and exits 2 rather than report
+three hundred dead doors when the resolver itself is silent.
+
+It is deliberately read-only. Where a missing name should point is a DNS decision — the
+zone's apex here, not a container — so the fix is a record somebody writes, and the check's
+job is to make sure the next one is found in half an hour rather than by hand.

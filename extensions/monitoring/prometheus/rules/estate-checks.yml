@@ -60,6 +60,10 @@
 # vhost files it generated. Deleting a host leaves the file serving (2026-10-30, 25 of
 # them onto dead ports) and editing one does not rewrite it (a parked name kept its old
 # port in the file), and neither is visible in a config diff or as a dead target.
+# `npm_vhost_dns` is the one about a name rather than a row: `app.monarch.innotel.us`
+# answered 200 by name with no record in DNS at all, and `grafana.pbx.it.com` (row 185)
+# was the same fault the same day. Every other edge check starts from a name it was
+# handed, so a vhost nobody can look up is invisible to all of them.
 # `edge_vhost_pins` is the one about *which copy is the authority*. NPM rewrites
 # `proxy_host/NN.conf` from its row on its own schedule, so a hand-repaired file is right
 # only until the next regeneration — 2026-11-09, the TV door, twice in one afternoon, the
@@ -129,6 +133,10 @@ groups:
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="mount_stack"}), "check", "mount_stack", "check", ".*")
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="mail_traffic"}), "check", "mail_traffic", "check", ".*")
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="npm_config_drift"}), "check", "npm_config_drift", "check", ".*")
+          # The name the row publishes (2026-11-29): the door, the file and the target
+          # can all be right while the name has no address at all, so a textfile that
+          # stopped arriving here must be named rather than read as a quiet green.
+          or label_replace(absent(innotel_estate_check_last_run_timestamp{check="npm_vhost_dns"}), "check", "npm_vhost_dns", "check", ".*")
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="stuck_processes"}), "check", "stuck_processes", "check", ".*")
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="deploy_door"}), "check", "deploy_door", "check", ".*")
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="mail_sso"}), "check", "mail_sso", "check", ".*")

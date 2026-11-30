@@ -134,6 +134,9 @@ class DashboardCase(unittest.TestCase):
         # 47th: the classes are published through a mount from the console's volume, and
         # a mount dropped by a redeploy leaves a directory of subdirectories that
         # `mode=files` plays as silence — no door closes, so nothing else reports it.
+        # `check-npm-vhost-dns` is the 48th (2026-11-29): `app.monarch.innotel.us` and
+        # `grafana.pbx.it.com` were enabled vhosts with no record in DNS, which every
+        # other edge check is blind to because each one starts from a name.
         unit = UNIT.read_text(encoding="utf-8")
         checks = set(re.findall(r"/opt/innotel/estate-checks/(check-[a-z0-9-]+)\.py", unit))
         self.assertTrue(checks, "the unit must run the checks")

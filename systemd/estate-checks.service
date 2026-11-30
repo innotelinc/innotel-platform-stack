@@ -265,6 +265,13 @@ ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add 
 # credential and it must never carry one), and a missing one is exit 2, not a pass.
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-npm-config-drift.py --api http://192.168.1.71:81 --data-dir /usr/src/proxy/data --prom ${TEXTFILE_DIR}/estate-check-npm-config-drift.prom
 
+# And the name the row publishes (2026-11-29). `app.monarch.innotel.us` was a complete
+# vhost — certificate, live target, 200 by name — with no DNS record at all, and row 185
+# `grafana.pbx.it.com` was the same fault in `pbx.it.com`. Every check above asks whether
+# a door answers; this one asks whether the name can be looked up, for every enabled row
+# rather than the pinned few.
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-npm-vhost-dns.py --api http://192.168.1.71:81 --prom ${TEXTFILE_DIR}/estate-check-npm-vhost-dns.prom
+
 # And that a moved workload stays moved (2026-11-16). `monarch` left `i1` because one
 # spindle could not carry it, and the enforceable half of that move is the *name*: the
 # instance was renamed `monarch-retired`, stopped, and its autostart disabled, so stale
