@@ -266,7 +266,9 @@ def main(argv: list[str] | None = None) -> int:
         description="Check the Asterisk Console's live AMI link.")
     parser.add_argument("--pbx", default="192.168.1.52")
     parser.add_argument("--console-url", default=f"http://192.168.1.52:{CONSOLE_PORT}")
-    parser.add_argument("--console-user", default="admin")
+    # The console's admin identity is the address the deployment seeds (the image no
+    # longer creates a bare `admin`), so the default has to be that address.
+    parser.add_argument("--console-user", default="admin@innotel.us")
     parser.add_argument("--ssh-key")
     parser.add_argument("--pin-timer", default="console-ami-pin.timer", metavar="UNIT",
                         help="the reconciler timer to assert, on this host (default "
