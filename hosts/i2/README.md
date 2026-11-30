@@ -1,8 +1,13 @@
 # i2 host configuration
 
 `i2` (`192.168.1.52`) is the Incus host that carries `capstone` (`.30`, the PBX and
-n8n stack), `atheniq` (moved to `ord-atheniq` on 2026-10-27, so the container here
-is stopped) and `proxy` (`.71`: NPM, Authentik, Vault, Technitium, metrics).
+n8n stack) and `atheniq` (moved to `ord-atheniq` on 2026-10-27, so the container here
+is stopped).
+
+`proxy` (`.71`: NPM, Vault, Technitium, metrics) runs on **`i4`**, not here. This
+directory still carries its compose stack, its units and its backup job because that is
+where they were written; the install targets below say `i4` for anything that belongs to
+`proxy`, so the paths in this table are provenance, not placement.
 `blueprint` (`.76`) and `clearpath` (`.83`) moved to `i1` on 2026-10-30; their
 addresses are pinned in their own netplan, so nothing on the wire changed.
 Placement and CPU/memory caps live in `docs/container-placement.md`.
@@ -18,14 +23,14 @@ parameter that no container can set.
 | `modules-load.d/br_netfilter.conf` | `/etc/modules-load.d/br_netfilter.conf` |
 | `sysctl.d/99-bridge-nf-off.conf` | `/etc/sysctl.d/99-bridge-nf-off.conf` |
 | `fix-br-netfilter.sh` | run in place (`/root/i2-br-netfilter-fix.sh` on the host) |
-| `innotel-site/docker-compose.yml` | `/usr/src/innotel-deploy/docker-compose.yml` on the host, mounted into `proxy` |
-| `innotel-site/reconcile.sh` | `/usr/src/innotel-deploy/reconcile.sh` on the host, mounted into `proxy` |
+| `innotel-site/docker-compose.yml` | `/usr/src/innotel-deploy/docker-compose.yml` on `i4`, mounted into `proxy` |
+| `innotel-site/reconcile.sh` | `/usr/src/innotel-deploy/reconcile.sh` on `i4`, mounted into `proxy` |
 | `innotel-site/innotel-site.service` | `/etc/systemd/system/innotel-site.service` inside `proxy` |
 | `innotel-site/innotel-site-reconcile.{service,timer}` | `/etc/systemd/system/` inside `proxy` |
-| `../../scripts/backup-proxy.sh` | `/usr/local/sbin/backup-proxy.sh` on i2 (executed by `proxy-backup.service`) |
-| `../../scripts/restore-proxy.sh` | `/usr/local/sbin/restore-proxy.sh` on i2 (run by hand when restoring) |
-| `proxy-backup/proxy-backup.service` | `/etc/systemd/system/proxy-backup.service` on i2 (host) |
-| `proxy-backup/proxy-backup.timer` | `/etc/systemd/system/proxy-backup.timer` on i2 (host) |
+| `../../scripts/backup-proxy.sh` | `/usr/local/sbin/backup-proxy.sh` on `i4` (executed by `proxy-backup.service`) |
+| `../../scripts/restore-proxy.sh` | `/usr/local/sbin/restore-proxy.sh` on `i4` (run by hand when restoring) |
+| `proxy-backup/proxy-backup.service` | `/etc/systemd/system/proxy-backup.service` on `i4` (host) |
+| `proxy-backup/proxy-backup.timer` | `/etc/systemd/system/proxy-backup.timer` on `i4` (host) |
 | `monarch/flaresolverr/` | inside `monarch`: the `/patch/sitecustomize.py` mount, plus the Chromium reaper and its units on the host — see [its README](monarch/flaresolverr/README.md) |
 | `apparmor/transmission` | `/etc/apparmor.d/transmission` on i2 (host), reloaded with `apparmor_parser -r` |
 
@@ -34,6 +39,7 @@ parameter that no container can set.
 ```sh
 install -m 0644 modules-load.d/br_netfilter.conf /etc/modules-load.d/br_netfilter.conf
 install -m 0644 sysctl.d/99-bridge-nf-off.conf   /etc/sysctl.d/99-bridge-nf-off.conf
+# the two proxy lines below are run on i4, where `proxy` runs
 install -m 0755 ../../scripts/backup-proxy.sh     /usr/local/sbin/backup-proxy.sh
 install -m 0755 ../../scripts/restore-proxy.sh    /usr/local/sbin/restore-proxy.sh
 install -m 0644 apparmor/transmission             /etc/apparmor.d/transmission
@@ -61,7 +67,7 @@ That only holds if the container is *defined*, not started by hand. It is:
 
 | Piece | Where |
 |---|---|
-| content | `/usr/src/innotel-site` on i2, read-only through the Incus `site` device |
+| content | `/usr/src/innotel-site` on `i4`, read-only through the Incus `site` device |
 | definition | `/usr/src/innotel-deploy/docker-compose.yml` (this directory) |
 | lifecycle | `innotel-site.service`, `WantedBy=multi-user.target`, enabled |
 | drift repair | `innotel-site-reconcile.timer`, every 2 min from boot |
@@ -106,10 +112,18 @@ bash /usr/local/sbin/backup-proxy.sh --offsite root@192.168.1.51:/var/backups/es
 bash /usr/local/sbin/restore-proxy.sh /var/lib/incus/backups/proxy/<stamp> --replace
 ```
 
-Restore points land in `/var/lib/incus/backups/proxy` on this host and in
-`/var/backups/estate/proxy` on i1; the newest three are kept on each. i2 holds a
-root key for i1 for that copy, marked `backup@i2`. Full detail:
-[`docs/proxy-restore.md`](../../docs/proxy-restore.md).
+Restore points land in `/var/lib/incus/backups/proxy` on `i4` and in
+`/var/backups/estate/proxy` on i1; the newest three are kept on each. The offsite leg
+needs a root key for i1 on `i4`; the key that exists on i2, marked `backup@i2`, is on
+the wrong host. Full detail: [`docs/proxy-restore.md`](../../docs/proxy-restore.md).
+
+**State on 2026-11-30: there is no restore point yet.** The units were installed on
+`i4` and the first run was stopped by hand: on a `dir` pool a snapshot is a full copy,
+and Incus freezes the instance while it copies, so the edge sat frozen for twelve
+minutes before the job was killed (the container was thawed and `incusd` restarted to
+clear the wedged task; nothing was lost, and `proxy-backup.timer` is disabled).
+The fix is the rebuild these notes lead to — on ZFS the snapshot is copy-on-write and
+the copy is cheap. See [`docs/rebuild-i2-i4-zfs.md`](../../docs/rebuild-i2-i4-zfs.md).
 
 ### It runs on a timer
 
