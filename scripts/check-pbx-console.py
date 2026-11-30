@@ -157,7 +157,28 @@ def stranded_bridge(pbx: str, bridge: str, freepbx: str, ssh_key: str | None) ->
         return (f"{bridge} is running in a namespace that is not {freepbx}'s "
                 f"({mode or 'no network mode'}): FreePBX was recreated under it, so 15038 "
                 f"forwards to a dead sandbox — recreate it with `docker compose up -d "
-                "--no-deps ami-bridge`")
+                "--force-recreate --no-deps ami-bridge`")
+
+    # The mode names the *container*, not its sandbox. A `docker restart` of FreePBX keeps
+    # the id and builds a new netns, so the comparison above still reads clean while the
+    # sidecar forwards into the dead one — measured here on 2026-11-30, when 5038 refused
+    # for 22 hours with this check's predecessor reporting the bridge healthy. Compare the
+    # namespace the two processes are actually in.
+    def netns(container: str) -> str:
+        try:
+            pid = run(ssh_command(
+                pbx, f"docker inspect -f '{{{{.State.Pid}}}}' {container}", ssh_key)).strip()
+            if not pid or pid == "0":
+                return ""
+            return run(ssh_command(pbx, f"readlink /proc/{pid}/ns/net", ssh_key)).strip()
+        except Unreadable:
+            return ""
+
+    bridge_ns, freight_ns = netns(bridge), netns(freepbx)
+    if bridge_ns and freight_ns and bridge_ns != freight_ns:
+        return (f"{bridge} is in netns {bridge_ns}, {freepbx} in {freight_ns}: FreePBX was "
+                "restarted under it, so 15038 forwards to a dead sandbox — recreate it "
+                "with `docker compose up -d --force-recreate --no-deps ami-bridge`")
     return ""
 
 
