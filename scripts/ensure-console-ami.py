@@ -118,15 +118,21 @@ def admin_password(pbx: str, container: str, ssh_key: str | None) -> str:
                      "cannot be read or written")
 
 
+# The console image seeds its admin as this address rather than a bare `admin`;
+# a deployment that recreates the container keeps the address, not the old name.
+CONSOLE_USER = "admin@innotel.us"
+
+
 class Console:
     """The console's own HTTP API, the way its settings page uses it."""
 
-    def __init__(self, base: str, password: str) -> None:
+    def __init__(self, base: str, password: str, user: str = CONSOLE_USER) -> None:
         self.base = base.rstrip("/")
+        self.user = user
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(
             urllib.request.HTTPCookieProcessor(self.jar))
-        self.call("/api/auth/login", {"username": "admin", "password": password})
+        self.call("/api/auth/login", {"username": self.user, "password": password})
 
     def call(self, path: str, body: dict | None = None, method: str | None = None) -> dict:
         headers = {"Content-Type": "application/json"}
@@ -221,6 +227,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="the AMI address to pin (default %(default)s)")
     parser.add_argument("--ami-port", default=str(AMI_PORT),
                         help="the AMI port to pin (default %(default)s)")
+    parser.add_argument("--console-user", default=CONSOLE_USER,
+                        help="the console login to authenticate as (default %(default)s)")
     parser.add_argument("--dry-run", action="store_true",
                         help="say what would change and what would be verified, write nothing")
     args = parser.parse_args(argv)
@@ -229,7 +237,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         container = console_container(args.pbx, args.ssh_key)
         console = Console(f"http://{args.pbx}:{CONSOLE_PORT}",
-                          admin_password(args.pbx, container, args.ssh_key))
+                          admin_password(args.pbx, container, args.ssh_key),
+                          args.console_user)
         stored = console.settings()
     except Unreadable as error:
         print(f"ensure-console-ami: {error}", file=sys.stderr)
