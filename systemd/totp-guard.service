@@ -1,0 +1,8 @@
+[Unit]
+Description=Warn when TOTP enrolment exists while the login flow refuses codes
+OnFailure=estate-notify@%n
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/totp-guard.sh
+Nice=10

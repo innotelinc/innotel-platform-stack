@@ -503,6 +503,19 @@ ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add 
 # read, so a door added tomorrow is covered without this line changing.
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-edge-front-door.py --targets /opt/innotel/estate-checks/edge-vhost-targets.tsv --prom ${TEXTFILE_DIR}/estate-check-edge-front-door.prom
 
+# And that a timer still has its subject on the host that fires it (2026-11-29). Two
+# were left behind by moves: `media-db-backup.timer` stayed on `i2` after `monarch`
+# went to `i5`, and `totp-guard.timer` stayed on `i3` after `auth` went to `i2`. Both
+# kept firing into a host that no longer held what they act on, and the only witness
+# was a failed oneshot in a journal nobody reads. The check reads every enabled timer
+# installed under `/etc/systemd/system` on `i1`-`i5`, takes the `ExecStart` systemd
+# actually runs (vendor unit and drop-ins merged) and checks its program, any
+# `incus exec|start|info <instance>` and its `WorkingDirectory` on that host. A subject
+# the command line does not name is declared in the check (`totp-guard` acts on
+# `auth`), so it is checked wherever the timer is installed rather than only where its
+# own script happens to exist.
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-timer-subject.py --prom ${TEXTFILE_DIR}/estate-check-timer-subject.prom
+
 # The one line that runs the queue. Everything above it only described work; this is
 # the run, and it is the last `ExecStart=` so systemd has the whole list before it
 # starts. It carries the same `-` as the checks: a check that is unhappy today must not

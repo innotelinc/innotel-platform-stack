@@ -1,0 +1,18 @@
+[Unit]
+Description=Encrypt estate backups and replicate them to onyx and i4
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# The set is a database snapshot plus an image export, encrypted on the way out
+# and copied to three destinations; minutes, not seconds.
+TimeoutStartSec=3600
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# The estate's ntfy is a container on this host with no published port, so a
+# failure is reported through its own CLI rather than over HTTP.
+Environment=NTFY_CONTAINER=ntfy
+Environment=NTFY_TOPIC=estate
+ExecStart=/opt/onyx-backups/onyx-backup.sh

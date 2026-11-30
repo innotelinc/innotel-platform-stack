@@ -50,6 +50,22 @@ credential held in the operator store. The credential itself never belongs in th
 repository, in a roadmap, or in a committed `.env`. The hosts do not all share one
 password, so the checker accepts a per-address override.
 
+## Authoritative DNS
+
+The estate has **one** authoritative nameserver: Technitium, `cerulean-technitium`
+inside the `proxy` container at `192.168.1.71`. `ns1.innotel.us` and
+`ns2.innotel.us` are two names for that one server, not two machines — both answer
+from the same process and the same zone files, and the zone they serve is the only
+copy. There is no offsite secondary to keep in step.
+
+`dns-secondary-sync.timer` was the assumption that there was one: every fifteen
+minutes it exported the zone files, `scp`'d them off the estate and compared serials.
+It had been failing on a refused key for days, and on 2026-11-29 the timer, the unit
+and the script were removed rather than repaired — a push to a server that does not
+exist cannot be proved, and the failed unit every fifteen minutes was the only thing
+it produced. `check-npm-vhost-dns.py` remains the check that every published name
+still resolves.
+
 ## Name resolution
 
 Every command in these docs says `ssh i1`, not `ssh root@192.168.1.51`, so the five

@@ -92,6 +92,12 @@ CHECK_SCRIPTS = [
     # that starts from a name, so its own absence has to be named. It arrived with a
     # branch.
     "check-npm-vhost-dns",
+    # A timer installed where its subject no longer lives (2026-11-29). `media-db-backup`
+    # stayed on i2 after `monarch` went to i5 and `totp-guard` stayed on i3 after `auth`
+    # went to i2; both fired on schedule into a host that could not do the work, and the
+    # only symptom was a failed oneshot nobody read. It arrived with a branch, because a
+    # check whose absence is silent is the failure this list exists to catch.
+    "check-timer-subject",
     # Written on the edge on 2026-10-27 after a `docker exec` sat for 18 h 20 m and took
     # i4 to load 13, then left there unowned for six days: the script lived in
     # /opt/innotel/estate-checks and published nothing, so it was the same silence this

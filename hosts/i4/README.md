@@ -140,8 +140,30 @@ The unit and the scripts stay installed, for two reasons: with the edge containe
 `systemctl start estate-checks.service` here is the estate's own view of itself, and
 `check-unit-drift.py` keeps comparing those files with the revision.
 
+## Inside `proxy`
+
+Two host-level jobs live in the edge container rather than on i4 itself, and both
+are versioned here now:
+
+- `onyx-backups.service` + `onyx-backups.timer` (03:40 nightly) run
+  `/opt/onyx-backups/onyx-backup.sh`: one encrypted set of the estate's recoverable
+  state, copied to the onyx pool, to the USB disk inside onyx and to
+  `/root/onyx-backups` on i4, keeping the newest seven at every destination. The
+  units are `../../systemd/onyx-backups.{service,timer}` and the script is
+  `../../scripts/onyx-backup.sh`. `/etc/onyx-backups/known_hosts` is a local pin file,
+  not repository content (a host key is a fact about the host, not about the backup),
+  and the passphrase is `/root/.onyx-backups.key`, with a second copy on i4.
+- **No offsite DNS secondary.** The estate's only authoritative nameserver is the
+  Technitium in this container (`.71`); `ns1` and `ns2.innotel.us` are two names for
+  it, and both answer from the same zone. `dns-secondary-sync.timer` pushed a copy to
+  an off-estate host that no longer accepted the key; it was failing every fifteen
+  minutes and was removed on 2026-11-29 (see `docs/host-map.md` §*Authoritative DNS*).
+
 ## Retired
 
+- **`dns-secondary-sync.service` + `.timer` + `/usr/local/bin/dns-secondary-sync.sh`** —
+  the offsite zone push described above; removed on 2026-11-29 with its staging
+  directory, because there is no secondary to push to.
 - **`incus-routed-firewall` + `.service`** — the FORWARD ACCEPT rules that let
   routed containers cross between an uplink and their veth. The Docker `FORWARD`
   policy question they solved does not arise for bridged traffic, and

@@ -81,3 +81,31 @@ setting has to be made on the host that runs that container.
 The value is shared by every container on i1; 1 means the kernel never refuses an
 allocation for exceeding the commit limit, which is what Redis asks for so its
 background saves cannot fail under memory pressure.
+
+## Gateway health check and the drills
+
+The gateway check and the drills are i1/i2 tools rather than `estate-checks` entries:
+the check's timer runs every two minutes and a drill restarts the edge, so neither
+belongs behind a 60-file queue that runs every half hour. They are installed by hand
+from this repository — there is no installer for them, which is why they were only
+versioned on 2026-11-29 — and `check-unit-drift.py` compares the units here with the
+revision like every other unit the estate keeps.
+
+| File | Installed to |
+|---|---|
+| `../../scripts/gateway-healthcheck.sh` | `/usr/local/bin/gateway-healthcheck.sh` on i1 and i2 |
+| `../../scripts/gateway-healthcheck-selftest.sh` | `/usr/local/lib/gateway-healthcheck-selftest.sh` on i1 and i2 |
+| `../../scripts/weekly-drill.sh` | `/usr/local/sbin/weekly-drill.sh` on i1 and i2 |
+| `../../scripts/restore-drill.sh` | `/usr/local/sbin/restore-drill.sh` on i1 and i2 |
+| `../../systemd/gateway-healthcheck.{service,timer}` | `/etc/systemd/system/` on i1 and i2 |
+| `../../systemd/gateway-healthcheck.service.d/10-vantage.conf` | `/etc/systemd/system/gateway-healthcheck.service.d/10-vantage.conf` on i1 and i2 |
+| `systemd/gateway-healthcheck.service.d/20-peers.conf` | `/etc/systemd/system/gateway-healthcheck.service.d/20-peers.conf` — this host's peer list |
+
+Re-apply each row with `install -m 0755 <repo path> <destination>`, then
+`systemctl daemon-reload`. `20-peers.conf` differs by host on purpose: each watcher
+suppresses a page a peer already sent and names the peers' verdicts in the one that
+does go out, so the file has to say where *this* watcher is.
+
+`fleet-drill` — the weekly self-test, restore drill and live-check run — is on **i2**,
+not here: its `DRILL_INSTANCE` reaches `i4:proxy` through the i4 Incus remote, which
+this host does not have. The disabled stale units were removed from i1 on 2026-11-29.

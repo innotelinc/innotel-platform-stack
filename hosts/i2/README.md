@@ -238,3 +238,20 @@ Current posture:
   or cross-interface match during the window, so those runs did not surface the
   ARP traffic we were looking for in that form.
 
+## Timers that moved here
+
+Two jobs follow their subject and run on **i2**. Both were left behind by an earlier
+move — `fleet-drill` on `i1` and `totp-guard` on `i3` — and kept firing there into a
+host that no longer held what they act on. They are installed from this repository by
+hand and compared by `check-unit-drift.py`; `check-timer-subject.py` is the check that
+now sees that shape.
+
+| Job | Why i2 | Pieces |
+|---|---|---|
+| `fleet-drill.timer` (weekly) | the drill targets `i4:proxy`, and only this host carries the `i4` Incus remote | `../../systemd/fleet-drill.{service,timer}`, `systemd/fleet-drill.service.d/10-remote-instance.conf`, `../../scripts/weekly-drill.sh`, `../../scripts/restore-drill.sh`, `../../scripts/gateway-healthcheck-selftest.sh` |
+| `totp-guard.timer` (daily) | its subject is the `auth` instance, which runs here | `../../systemd/totp-guard.{service,timer}`, `systemd/totp-guard.service.d/10-probe-host.conf`, `../../scripts/totp-guard.sh` |
+
+`media-db-backup.timer` is the opposite direction: it ran here while `monarch` did
+and followed it to **i5** on 2026-11-29 (installed by
+`../../scripts/install-media-db-backup.sh`, units `../../systemd/media-db-backup.*`).
+

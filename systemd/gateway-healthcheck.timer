@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the gateway health check every 2 minutes
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=2min
+AccuracySec=15s
+Unit=gateway-healthcheck.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly self-test and restore drill for the gateway checks
+Documentation=file:///root/FLEET-RUNBOOK.md
+OnFailure=estate-notify@%n
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/weekly-drill.sh
+TimeoutStartSec=900
+Nice=10

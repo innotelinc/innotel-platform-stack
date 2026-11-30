@@ -1,0 +1,14 @@
+[Unit]
+Description=Check gateway.innotel.us edge, SSO hop, app, enforcement and a real login
+Documentation=file:/usr/local/bin/gateway-healthcheck.sh
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/local/bin/gateway-healthcheck.sh
+# A login leg can wait out two TOTP windows (31 s each) when another host holds the
+# shared device, and the consent walk adds a few requests on top. 150 s cut runs short
+# mid-flight and systemd reported that as a failed check.
+TimeoutStartSec=360

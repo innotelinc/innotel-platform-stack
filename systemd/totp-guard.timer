@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily check for TOTP enrolment while logins are broken
+
+[Timer]
+OnCalendar=*-*-* 06:15
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

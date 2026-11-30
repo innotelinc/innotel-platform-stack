@@ -45,6 +45,9 @@ EXTERNAL = {
     "swap.target",
     # The container runtime the estate's hosts run (`docs/incus-ceiling-check.md`).
     "incus.service",
+    # Docker on the hosts that run the gateway check and the edge backup: the check's
+    # timer orders itself after dockerd, and the package is the distro's, not this repo's.
+    "docker.service",
     # Inside the `mail` container these run in front of Stalwart, which is the container
     # image's own unit, not one of ours (`docs/mail-sso-directory-2026-11-06.md`).
     "stalwart.service",

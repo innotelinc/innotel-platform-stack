@@ -1,0 +1,12 @@
+[Unit]
+Description=Nightly onyx backup of the estate
+
+[Timer]
+# Daily, an hour behind the control plane's own maintenance window and well
+# before anyone dials in. Persistent catches up a run missed by a reboot.
+OnCalendar=*-*-* 03:40
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
