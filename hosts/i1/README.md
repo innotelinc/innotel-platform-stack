@@ -126,5 +126,11 @@ byte, with the units that run them in `systemd/`.
 | `../../scripts/monarch-start-catcher.py` | `/usr/local/sbin/monarch-start-catcher.py` | `monarch-start-catcher.service`: records the client behind an `incus start` |
 
 Re-apply a row with `install -m 0755 <repo path> <destination>` and then `systemctl
-daemon-reload`. `check-unit-drift.py` compares the units; it does not compare the scripts, so
+daemon-reload`.
+
+Each service in that table carries `systemd/<unit>.service.d/onfailure-estate-notify.conf`
+(`OnFailure=estate-notify@%n`) on the host. Thirteen such drop-ins were also only on the hosts
+until this pass — i1's four among them — and `check-unit-drift.py` compares them now, which is
+how they were found. `signara-schema-health` carries a second one, `zz-retry.conf`, because at
+boot the signara postgres container is not ready yet. `check-unit-drift.py` compares the units; it does not compare the scripts, so
 a change made to one of these on a host has to be copied back here.
