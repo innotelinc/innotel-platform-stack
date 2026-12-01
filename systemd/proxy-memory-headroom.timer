@@ -1,0 +1,11 @@
+[Unit]
+Description=Reclaim the proxy's page cache when it crowds the memory ceiling
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=10min
+AccuracySec=1min
+Unit=proxy-memory-headroom.service
+
+[Install]
+WantedBy=timers.target

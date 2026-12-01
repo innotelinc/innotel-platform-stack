@@ -1,0 +1,18 @@
+[Unit]
+Description=Keep the proxy's reclaimable page cache below its memory ceiling
+Documentation=https://github.com/innotelinc/innotel-platform-stack/blob/main/docs/container-placement.md
+
+[Service]
+Type=oneshot
+# `memory.current` counts page cache, and this container is busy enough with log
+# writes and image work that the cache fills `memory.max` and stays there: on
+# 2026-12-01 it read 8.45 GiB of its 8 GiB ceiling with 2.5 GiB of it anonymous
+# and 4.5 GiB of it inactive file pages the kernel had already been asked to
+# evict 9.4 million times. Nothing was leaking; the cache was simply being held
+# against a ceiling that also has to hold the programs.
+#
+# So when the cgroup crosses 82 % the excess above 70 % is reclaimed on the spot.
+# `memory.reclaim` evicts clean page cache only — it never kills a process and
+# never touches anonymous memory — so this costs a few re-reads and removes the
+# steady drip of allocation stalls that `memory.events{type="max"}` counts.
+ExecStart=/bin/sh -c 'cur=$(cat /sys/fs/cgroup/memory.current); max=$(cat /sys/fs/cgroup/memory.max); [ "$max" = "max" ] && exit 0; [ "$cur" -gt "$((max * 82 / 100))" ] || exit 0; echo $((cur - max * 70 / 100)) > /sys/fs/cgroup/memory.reclaim'
