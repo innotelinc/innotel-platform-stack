@@ -1,0 +1,30 @@
+#!/bin/sh
+# Keep a product's Vault token file valid by logging in through its AppRole.
+#
+# The product reads VAULT_TOKEN_FILE once, at start: if the token in it has been
+# revoked, the product crash-loops until someone mints a new one. This logs in
+# as the product every 20 minutes and replaces the file, so any later start finds
+# a token that works — no root token, no shared static credential.
+set -eu
+P=${1:?product}
+. "/etc/vault-approle/$P.env"
+[ -n "${VAULT_ROLE_ID:-}" ] && [ -n "${VAULT_SECRET_ID:-}" ] || { echo "no approle creds in env"; exit 1; }
+
+resp=$(curl -sk --max-time 20 -H 'Content-Type: application/json' \
+  -d "{\"role_id\":\"$VAULT_ROLE_ID\",\"secret_id\":\"$VAULT_SECRET_ID\"}" \
+  "$VAULT_ADDR/v1/auth/approle/login") || { echo "approle login request failed"; exit 1; }
+tok=$(printf '%s' "$resp" | tr -d ' \n' | sed -n 's/.*"client_token":"\([^"]*\)".*/\1/p')
+[ -n "$tok" ] || { echo "no client_token in the login response"; exit 1; }
+
+dir=$(dirname "$TOKEN_PATH")
+tmp=$(mktemp "$dir/.token.XXXXXX")
+printf '%s\n' "$tok" > "$tmp"
+chmod 600 "$tmp"
+if [ -e "$TOKEN_PATH" ]; then chown --reference="$TOKEN_PATH" "$tmp"; fi
+mv "$tmp" "$TOKEN_PATH"
+
+# Prove the token just written works, so a stale secret_id is loud rather than silent.
+code=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' \
+  -H "X-Vault-Token: $tok" "$VAULT_ADDR/v1/auth/token/lookup-self")
+[ "$code" = 200 ] || { echo "the token written to $TOKEN_PATH does not authenticate (HTTP $code)"; exit 1; }
+echo "token refreshed for $P (lookup-self $code)"

@@ -54,6 +54,7 @@ per piece that says it landed rather than that it was copied.
 | `proxy-backup.{service,timer}` | `i2` (`hosts/i2/proxy-backup/`) | script `/usr/local/sbin/backup-proxy.sh` **first** | a dated restore point, and `Result=success` |
 | `vault-replica-sync.{service,timer}` | the host that owns `/srv/vault` | `/usr/local/sbin/vault-replica-sync`, log in `/var/log/` | the replica's newest mtime moved |
 | `vault-disk-health.{service,timer}` | the same host | `/usr/local/sbin/vault-disk-health.sh` | `Result=success` (a missing drive is a finding, not an error) |
+| `vault-approle-token@.{service,timer}` | the guests that run `ontrak` and `onyx` — both on `i1`, one instance each | the script in `/usr/local/sbin`, the credential in `/etc/vault-approle/<product>.env` (0600) | `Result=success`, and the token file it writes answers `lookup-self` with 200 (`docs/vault-approle-refresher.md`) |
 | `media-orphans.{service,timer}` | the host running the media stack | `/usr/local/sbin/media-orphans.sh` | its report; `OnFailure` wired |
 | `regcache-credential.{service,timer}` | the host running the `regcache` container | `/usr/local/sbin/regcache-credential-check.sh` | `Result=success` |
 | `monarch-torrent-perms.{service,timer}` | **i1 only** (its own header says so) | `/usr/local/sbin/monarch-torrent-perms.sh` | ownership on the media folders after one run |

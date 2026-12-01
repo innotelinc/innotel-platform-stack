@@ -1,0 +1,15 @@
+# On the `ontrak` and `onyx` Incus guests on i1, one instance per product:
+# `vault-approle-token@ontrak` on `ontrak`, `vault-approle-token@onyx` on `onyx`.
+#
+# Those two products read `VAULT_TOKEN_FILE` once, at start, and neither speaks AppRole
+# itself — so the switch to AppRole is a writer for the file, not a change to the app.
+# See `docs/vault-approle-refresher.md`.
+[Unit]
+Description=Refresh the %i Vault token through its AppRole
+Documentation=https://github.com/innotelinc/innotel-platform-stack/blob/main/docs/vault-approle-refresher.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vault-approle-token %i

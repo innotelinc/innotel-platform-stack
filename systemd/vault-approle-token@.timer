@@ -1,0 +1,15 @@
+# On the `ontrak` and `onyx` Incus guests on i1 (see the matching `.service`).
+#
+# Twenty minutes against a one-hour AppRole token: the file is always valid by the time
+# a container reads it, and a login that starts failing is seen three times an hour
+# rather than on the next restart. `OnBootSec` runs one cycle before anybody needs it.
+[Unit]
+Description=Keep the %i Vault token valid from its AppRole
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=20min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
