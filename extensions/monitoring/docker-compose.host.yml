@@ -48,6 +48,14 @@
 # UI and delivered nothing — so a host that runs it with an empty or wrong receiver
 # is that same silence, and nothing on the host looks wrong.
 
+
+# ── 2026-11-30: prometheus and grafana were split out of this file ────────────
+# The TSDB and the dashboards now run as the Coolify `metrics` service on i3
+# (192.168.1.53, project "Edge Split", data under /opt/monitoring/). What is left
+# here is node-exporter alone, because that is host-scoped: it reads this host's
+# /proc and /sys and the TEXTFILE_DIR the estate checks publish into. Do not add
+# the store back — a second Prometheus scraping these targets splits the history
+# and doubles every alert.
 services:
   node-exporter:
     init: true
@@ -94,98 +102,10 @@ services:
       - "${TEXTFILE_DIR:-/var/lib/node_exporter/textfile}:/var/lib/node_exporter/textfile:ro"
     networks: [metrics-net]
 
-  prometheus:
-    init: true
-    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.13.3}
-    container_name: metrics-prometheus
-    # prometheus answers /-/healthy; the image carries busybox wget.
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/healthy || exit 1"]
-      interval: 30s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-    restart: unless-stopped
-    mem_limit: ${PROMETHEUS_MEM_LIMIT:-1g}
-    memswap_limit: ${PROMETHEUS_MEM_LIMIT:-1g}
-    cpus: 0.5
-    command:
-      - "--config.file=/etc/prometheus/prometheus.host.yml"
-      - "--storage.tsdb.path=/prometheus"
-      - "--storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}"
-      - "--storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-1GB}"
-      - "--web.listen-address=0.0.0.0:9090"
-      # So `POST /-/reload` works: prometheus-reload.path turns a config or
-      # rule change into that request, and without the flag it answers 403.
-      - "--web.enable-lifecycle"
-    ports:
-      # Host port is configurable because the obvious one can be taken: on `.56`
-      # the *arr stack publishes sabnzbd on 127.0.0.1:9090 already, so that host
-      # sets PROMETHEUS_PORT=9095. The bind address follows `1-primary.yml`: on a
-      # host that also runs the estate checks, `check-estate-flaps.py` reads check
-      # history through this port, and a loopback-only bind on a *separate*
-      # metrics host is unreachable to it (exit 2, "could not run", every run).
-      - "${PROMETHEUS_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"
-    volumes:
-      # The whole directory, not the one file: a bind mount of a single file is
-      # fixed to the inode it had when the container started, so an editor that
-      # writes a replacement file leaves the container reading the old config
-      # however many times it reloads. Mounting the directory means the
-      # container sees whatever the path says now, and prometheus-reload.path
-      # turns that into a reload.
-      - ./prometheus:/etc/prometheus:ro
-      # Every file here is loaded by every host that runs this stack, and one of
-      # them does not tolerate a host that takes no measurements: `EstateCheckAbsent`
-      # in `estate-checks.yml` fires on a series that is *missing*, which is exactly
-      # what a host that does not run the checks looks like — they need
-      # `systemd/estate-checks.timer` and the `TEXTFILE_DIR` it writes to. Mounting
-      # this directory there means nine criticals about invariants that host was
-      # never asked to keep, and now that the `alerting:` section above works they
-      # are mailed. `backup.yml` is safe anywhere: it keys on the dump's series being
-      # *present* (it is why one rules directory serves every host). Monarch's
-      # running Prometheus has no such mount today; settle this before recreating
-      # this stack on a host that runs no checks — see docs/container-placement.md
-      # §Open items.
-      - metrics_prometheus_data:/prometheus
-    depends_on:
-      - node-exporter
-    networks: [metrics-net]
-
-  grafana:
-    init: true
-    image: ${GRAFANA_IMAGE:-grafana/grafana:13.2.2}
-    container_name: metrics-grafana
-    # grafana answers /api/health; the image carries wget.
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
-      interval: 30s
-      timeout: 5s
-      start_period: 45s
-      retries: 3
-    restart: unless-stopped
-    mem_limit: ${GRAFANA_MEM_LIMIT:-512m}
-    memswap_limit: ${GRAFANA_MEM_LIMIT:-512m}
-    cpus: 0.5
-    environment:
-      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD:?set GRAFANA_PASSWORD}"
-      GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_AUTH_ANONYMOUS_ENABLED: "false"
-      GF_SERVER_ROOT_URL: "${GRAFANA_ROOT_URL:-http://localhost:3301}"
-      GF_ANALYTICS_REPORTING_ENABLED: "false"
-      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
-    ports:
-      - "${GRAFANA_PORT:-3301}:3000"   # LAN-published: NPM (cerulean-npm) fronts it as grafana.pbx.it.com
-    volumes:
-      - metrics_grafana_data:/var/lib/grafana
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
-    depends_on:
-      - prometheus
-    networks: [metrics-net]
-
-volumes:
-  metrics_prometheus_data:
-  metrics_grafana_data:
+volumes: {}
+# metrics_prometheus_data / metrics_grafana_data are no longer declared: the data
+# was copied to i3 before the old containers were removed. The Docker volumes
+# still exist on this host and are left alone until someone prunes them on purpose.
 
 networks:
   metrics-net:
