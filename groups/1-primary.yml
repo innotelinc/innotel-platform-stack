@@ -995,6 +995,10 @@ services:
       - '${API_BIND_ADDRESS:-127.0.0.1}:${API_BIND_PORT:-8000}:8000'
     volumes:
       - ../../1-primary/signara/infra/secrets/smtp_password:/run/secrets/smtp_password:ro
+      # VAULT_TOKEN_FILE=./data/vault/token/signara.token resolved to nothing inside the
+      # container, so the configured path was never readable. The host's AppRole refresher
+      # rewrites this file every 20 minutes; the migration script reads the same path.
+      - ${SIGNARA_VAULT_TOKEN_FILE:-/etc/vault-approle/signara.token}:/app/data/vault/token/signara.token:ro
     depends_on:
       volume-preflight:
         condition: service_completed_successfully
