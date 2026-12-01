@@ -331,6 +331,7 @@ ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add 
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-sso.py --prom ${TEXTFILE_DIR}/estate-check-pbx-sso.prom
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-console.py --pbx 192.168.1.53 --console-host 192.168.1.53 --prom ${TEXTFILE_DIR}/estate-check-pbx-console.prom
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-moh.py --pbx 192.168.1.53 --console-host 192.168.1.53 --prom ${TEXTFILE_DIR}/estate-check-pbx-moh.prom
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-webrtc.py --pbx 192.168.1.53 --prom ${TEXTFILE_DIR}/estate-check-pbx-webrtc.prom
 # And that the console's AMI link is live rather than "Simulated" (2026-11-25). The
 # `ami-bridge` sidecar is what makes the published 5038 reach Asterisk at all, the
 # console's settings live in its own volume, and its client reconnects on its own — three
