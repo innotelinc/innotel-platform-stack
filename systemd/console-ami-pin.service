@@ -19,4 +19,4 @@ Type=oneshot
 WorkingDirectory=/opt/innotel/estate-checks
 # No EnvironmentFile: the console's admin password is read from its own container over
 # ssh, the same way the check reads it, and is never written down here.
-ExecStart=/usr/bin/python3 /opt/innotel/estate-checks/ensure-console-ami.py
+ExecStart=/usr/bin/python3 /opt/innotel/estate-checks/ensure-console-ami.py --console-host 192.168.1.53 --ami-host 192.168.1.53

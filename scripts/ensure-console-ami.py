@@ -50,7 +50,8 @@ same way the check does, and calls the console's published port):
 
     ./scripts/ensure-console-ami.py
     ./scripts/ensure-console-ami.py --dry-run
-    ./scripts/ensure-console-ami.py --pbx 192.168.1.52 --ssh-key /root/.ssh/id_ed25519
+    ./scripts/ensure-console-ami.py --pbx 192.168.1.53 --ssh-key /root/.ssh/id_ed25519
+    ./scripts/ensure-console-ami.py --console-host 192.168.1.53 --ami-host 192.168.1.53
 
 Exit codes: 0 = already right, or put right, and AMI accepts the stored credential;
 1 = the console answered and refused the write, or AMI refused the credential;
@@ -68,8 +69,8 @@ import sys
 import urllib.error
 import urllib.request
 
-CONSOLE_PORT = 8097
-AMI_HOST = "192.168.1.52"
+CONSOLE_PORT = 8082
+AMI_HOST = "192.168.1.53"
 AMI_PORT = 5038
 #: The two settings the image's seed migration rewrites.
 FIELDS = ("ami_host", "ami_port")
@@ -297,6 +298,11 @@ def verify_credential(console: Console, host: str, port: int, dry_run: bool = Fa
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pbx", default=AMI_HOST, help="the PBX host (default %(default)s)")
+    # The console is not necessarily on the PBX host: it moved to i3 on 2026-12-01 while
+    # FreePBX stayed on i2, and the container, its password and its HTTP port all live
+    # where the console does. `--ami-host` is the wire it has to reach, which is not.
+    parser.add_argument("--console-host", default=None,
+                        help="host running the console (default: the PBX host)")
     parser.add_argument("--ssh-key", default="/root/.ssh/id_ed25519",
                         help="key for the PBX host (default %(default)s)")
     parser.add_argument("--ami-host", default=AMI_HOST,
@@ -308,13 +314,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true",
                         help="say what would change and what would be verified, write nothing")
     args = parser.parse_args(argv)
+    console_host = args.console_host or args.pbx
 
     wanted = {"ami_host": args.ami_host, "ami_port": str(args.ami_port)}
     try:
-        container = console_container(args.pbx, args.ssh_key)
-        password = admin_password(args.pbx, container, args.ssh_key)
+        container = console_container(console_host, args.ssh_key)
+        password = admin_password(console_host, container, args.ssh_key)
         try:
-            console = Console(f"http://{args.pbx}:{CONSOLE_PORT}", password,
+            console = Console(f"http://{console_host}:{CONSOLE_PORT}", password,
                               args.console_user)
         except Unreadable as error:
             if "auth/login" not in str(error):
@@ -323,11 +330,11 @@ def main(argv: list[str] | None = None) -> int:
                 raise Unreadable(
                     f"{error} — the stored password no longer matches ADMIN_PASSWORD; "
                     "a real run would re-apply it") from error
-            user = align_console_password(args.pbx, container, args.ssh_key,
+            user = align_console_password(console_host, container, args.ssh_key,
                                           args.console_user)
             print(f"ensure-console-ami: {container}: re-applied ADMIN_PASSWORD for {user} — "
                   "a redeploy had left the stored hash behind")
-            console = Console(f"http://{args.pbx}:{CONSOLE_PORT}", password, user)
+            console = Console(f"http://{console_host}:{CONSOLE_PORT}", password, user)
         stored = console.settings()
     except Unreadable as error:
         print(f"ensure-console-ami: {error}", file=sys.stderr)
