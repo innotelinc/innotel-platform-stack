@@ -324,25 +324,26 @@ class UnitState:
 def systemd_time(text: str) -> float | None:
     """A `systemctl show` timestamp (`Wed 2026-11-25 14:00:23 EST`) as unix seconds.
 
-    systemd 249 (the edge) has no `--timestamp=unix`, so the human form is what is read:
-    `%Z` takes the zone abbreviation systemd prints, and `mktime` reads the result as the
-    host's own local time — the host that produced the string. `n/a` is how systemd spells
-    "never", and that has to be None rather than an age of zero.
+    systemd 249 (the edge) has no `--timestamp=unix`, so the human form is what is read.
+    The zone abbreviation systemd appends is dropped rather than interpreted, and `mktime`
+    reads the rest as the host's own local time — the host that produced the string.
+    `n/a` is how systemd spells "never", and that has to be None rather than an age of zero.
     """
     text = text.strip()
     if not text or text in {"n/a", "0", "never"}:
         return None
-    # The zone abbreviation is optional: without it the second format parses the rest.
-    candidates = [text]
-    if len(text.split()) > 4:
-        candidates.append(" ".join(text.split()[:-1]))
-    for candidate in candidates:
-        for fmt in ("%a %Y-%m-%d %H:%M:%S %Z", "%a %Y-%m-%d %H:%M:%S"):
-            try:
-                return time.mktime(time.strptime(candidate, fmt))
-            except ValueError:
-                continue
-    return None
+    # systemd prints a zone abbreviation as the fifth token, but `%Z` in strptime only
+    # accepts UTC/GMT and the names of *this* host's zone: a string captured in EST parsed
+    # on the edge and returned None on a UTC CI runner, which reads exactly like a job that
+    # never ran. mktime already reads the struct as this host's local time — what the
+    # docstring promises — so the abbreviation is dropped rather than interpreted.
+    parts = text.split()
+    if len(parts) < 3:
+        return None
+    try:
+        return time.mktime(time.strptime(" ".join(parts[:3]), "%a %Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return None
 
 
 def unit_state(name: str, runner=None, timeout: int = 15) -> UnitState:
