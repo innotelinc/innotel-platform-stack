@@ -57,7 +57,7 @@ except ImportError:  # a bare copy still has to run: --prom is then simply unava
     Audit = Finding = read_host = write_prom = None  # type: ignore[assignment]
     HAVE_TELEMETRY = False
 
-CHECK = "pbx-webrtc"
+CHECK = "pbx_webrtc"
 DEFAULT_WSS = "wss://ws.zeus.innotel.us/ws"
 DEFAULT_DOMAIN = "telno.innotel.site"
 DEFAULT_ENGINE = "telno-engine"

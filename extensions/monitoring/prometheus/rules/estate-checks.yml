@@ -205,6 +205,17 @@ groups:
           # files where the class subdirectories should be. Nothing else notices, and a
           # textfile that stopped arriving would be the same silence on hold.
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="pbx_moh"}), "check", "pbx_moh", "check", ".*")
+          # The desk phone itself (2026-12-01). Its line can stop registering while every
+          # door answers and the browser desks still ring; its MAC file can carry an empty
+          # server, which the handset ignores by keeping its last config; and a dial-plan
+          # rewrite can be put back on it. All three leave a phone that looks fine and does
+          # not work, so a textfile that stopped arriving here must be named rather than
+          # read as a quiet green.
+          or label_replace(absent(innotel_estate_check_last_run_timestamp{check="desk_phone"}), "check", "desk_phone", "check", ".*")
+          # The browser softphone's registration path (2026-12-01). The check arrived with the
+          # WSS fix but without this branch, so a textfile that stopped arriving was exactly
+          # the silence the rule exists to close.
+          or label_replace(absent(innotel_estate_check_last_run_timestamp{check="pbx_webrtc"}), "check", "pbx_webrtc", "check", ".*")
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="retired_instances"}), "check", "retired_instances", "check", ".*")
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="sso_redirects"}), "check", "sso_redirects", "check", ".*")
           # The media apps a request crosses (2026-11-17). Every door in front of a

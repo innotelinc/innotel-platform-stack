@@ -79,7 +79,17 @@ CHECK_SCRIPTS = [
     # definition that publish it. Three owners outside this repository can drop it and
     # leave the PBX answering everything while `mode=files` plays silence, so a textfile
     # that stops arriving must be named rather than read as a quiet green.
+    # The desk phone on reception (2026-12-01): registered, served a usable MAC file, and on
+    # the default dial plan. Its line can stop registering while every door answers; the
+    # file the terminals console serves can carry an empty server, which the handset
+    # ignores by keeping its last config; and a dial-plan rewrite put back on the handset
+    # means numbers are not dialled as typed. It arrived with a branch, because a check
+    # whose absence is silent is the failure this list exists to catch.
+    "check-t54w-phone",
     "check-pbx-moh",
+    # The WSS registration path a browser takes (2026-12-01). It was added to the timer
+    # with a branch but without this line, so the guard did not know the check existed.
+    "check-pbx-webrtc",
     "check-mount-stacks",
     # The mail server's traffic, which is the only source the mail dashboard has.
     "check-mail-traffic",
