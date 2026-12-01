@@ -95,7 +95,12 @@ def run(command: list[str], timeout: int = 25) -> str:
 
 
 def ssh_command(pbx: str, command: str, ssh_key: str | None) -> list[str]:
+    # A host whose key is not in this account's known_hosts makes ssh write the
+    # "Permanently added" line to stderr, and run() reads non-empty stderr as a failed
+    # command. Discarding the host file and quietening the level keeps discovery from
+    # failing on a host the checks host has simply never talked to.
     prefix = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
+              "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
               "-o", "ConnectTimeout=10"]
     if ssh_key:
         prefix += ["-i", ssh_key, "-o", "IdentitiesOnly=yes"]
@@ -113,13 +118,30 @@ def console_container(pbx: str, ssh_key: str | None) -> str:
     return names[0]
 
 
+def engine_adopted(host: str, container: str, ssh_key: str | None) -> str | None:
+    """The container name when this console adopts an engine, else None.
+
+    An adoption deployment is one that reports and powers a container it did not create,
+    named by ENGINE_CONTAINER. It has no ami-bridge: the engine's own AMI is the wire.
+    """
+    fmt = "{{range .Config.Env}}{{println .}}{{end}}"
+    try:
+        env = run(ssh_command(host, f"docker inspect {container} --format '{fmt}'", ssh_key))
+    except Unreadable:
+        return None
+    for line in env.splitlines():
+        if line.startswith("ENGINE_CONTAINER="):
+            return line.split("=", 1)[1].strip() or None
+    return None
+
+
 def bridge_state(pbx: str, ssh_key: str | None) -> tuple[str | None, str | None]:
     """The running bridge's name, and any stopped one, so 'gone' and 'not started' differ."""
     running = [line.strip() for line in run(ssh_command(
-        pbx, f"docker ps --format '{{{{.Names}}}}' | grep '^{BRIDGE_PREFIX}-'", ssh_key)
+        pbx, f"docker ps --format '{{{{.Names}}}}' | grep '^{BRIDGE_PREFIX}-' || true", ssh_key)
     ).splitlines() if line.strip()]
     stopped = [line.strip() for line in run(ssh_command(
-        pbx, f"docker ps -a --format '{{{{.Names}}}}' | grep '^{BRIDGE_PREFIX}-'", ssh_key)
+        pbx, f"docker ps -a --format '{{{{.Names}}}}' | grep '^{BRIDGE_PREFIX}-' || true", ssh_key)
     ).splitlines() if line.strip()]
     if len(running) > 1:
         raise Unreadable(f"{pbx}: {len(running)} {BRIDGE_PREFIX}-* containers running: "
@@ -306,6 +328,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         container = console_container(console_host, args.ssh_key)
         running_bridge, stopped_bridge = bridge_state(args.pbx, args.ssh_key)
+        # An adoption deployment names the engine it drives (ENGINE_CONTAINER) and has no
+        # ami-bridge sidecar: the console reaches that engine's AMI directly. The bridge
+        # checks below describe the console-owned engine, where the sidecar is what makes
+        # the published 5038 real.
+        adopted_engine = engine_adopted(console_host, container, args.ssh_key)
         password = admin_password(console_host, container, args.ssh_key)
     except Unreadable as error:
         print(f"FAIL  {error}", file=sys.stderr)
@@ -314,7 +341,9 @@ def main(argv: list[str] | None = None) -> int:
 
     # 1. The sidecar that makes the published port real — running, and in *this* FreePBX's
     # namespace, because "running" survived the fault that took the link down.
-    if running_bridge:
+    if adopted_engine:
+        print(f"PASS  {'adopted engine':24} {adopted_engine} (console drives it, no sidecar)")
+    elif running_bridge:
         try:
             freepbx = freepbx_container(args.pbx, args.ssh_key)
             stranded = stranded_bridge(args.pbx, running_bridge, freepbx, args.ssh_key)
@@ -372,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"PASS  {'AMI settings':24} {host}:{port} as {user}")
 
-    if not problems and running_bridge:
+    if not problems and (adopted_engine or running_bridge):
         wire = ami_login(host, int(port), user, secret)
         if wire:
             failures.append(wire)
