@@ -265,7 +265,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Check the Asterisk Console's live AMI link.")
     parser.add_argument("--pbx", default="192.168.1.52")
-    parser.add_argument("--console-url", default=f"http://192.168.1.52:{CONSOLE_PORT}")
+    # The console is not necessarily on the PBX host: it moved to its own host on
+    # 2026-12-01 while FreePBX stayed behind. `--console-host` says where its container
+    # runs; the AMI target is still the PBX, which is what `--pbx` is for.
+    parser.add_argument("--console-host", default=None,
+                        help="host running asterisk-console (default: the PBX host)")
+    parser.add_argument("--console-url", default=None,
+                        help="console base URL (default: http://<console-host>:%d)" % CONSOLE_PORT)
     # The console's admin identity is the address the deployment seeds (the image no
     # longer creates a bare `admin`), so the default has to be that address.
     parser.add_argument("--console-user", default="admin@innotel.us")
@@ -275,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
                              "%(default)s; pass an empty string off the edge)")
     parser.add_argument("--prom", metavar="PATH", help="write a Prometheus textfile here")
     args = parser.parse_args(argv)
+    console_host = args.console_host or args.pbx
+    console_url = args.console_url or f"http://{console_host}:{CONSOLE_PORT}"
 
     audit = Audit() if HAVE_TELEMETRY else None
 
@@ -296,9 +304,9 @@ def main(argv: list[str] | None = None) -> int:
     failures: list[str] = []
 
     try:
-        container = console_container(args.pbx, args.ssh_key)
+        container = console_container(console_host, args.ssh_key)
         running_bridge, stopped_bridge = bridge_state(args.pbx, args.ssh_key)
-        password = admin_password(args.pbx, container, args.ssh_key)
+        password = admin_password(console_host, container, args.ssh_key)
     except Unreadable as error:
         print(f"FAIL  {error}", file=sys.stderr)
         publish(False)
@@ -330,9 +338,9 @@ def main(argv: list[str] | None = None) -> int:
 
     # 2–4. What the console believes and what the wire says.
     try:
-        settings = console_api(args.console_url, "/api/settings", password,
+        settings = console_api(console_url, "/api/settings", password,
                                args.console_user)
-        dashboard = console_api(args.console_url, "/api/dashboard", password,
+        dashboard = console_api(console_url, "/api/dashboard", password,
                                 args.console_user)
     except Unreadable as error:
         print(f"FAIL  {error}", file=sys.stderr)

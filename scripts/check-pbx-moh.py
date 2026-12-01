@@ -399,12 +399,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Check that the console's music on hold still plays in Asterisk.")
     parser.add_argument("--pbx", default="192.168.1.52")
+    # The publisher (`asterisk-console`, :8097) can run on a different host from FreePBX;
+    # the mounts inside FreePBX and the Asterisk CLI stay on `--pbx`.
+    parser.add_argument("--console-host", default=None,
+                        help="host running the console/MOH publisher (default: the PBX host)")
     parser.add_argument("--ssh-key")
     parser.add_argument("--prom", metavar="PATH", help="write a Prometheus textfile here")
     parser.add_argument("--config-timer", default=DEFAULT_TIMER, metavar="UNIT",
                         help="the reconciler timer to assert on this host (default "
                              "%(default)s); pass '' off the edge, where it is not installed")
     args = parser.parse_args(argv)
+    console_host = args.console_host or args.pbx
 
     audit = Audit() if HAVE_TELEMETRY else None
 
@@ -426,9 +431,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         freepbx = container_on(args.pbx, "^freepbx-", args.ssh_key, "FreePBX")
-        console = console_container(args.pbx, args.ssh_key)
+        console = console_container(console_host, args.ssh_key)
         moh_mounts = mounts(args.pbx, freepbx, args.ssh_key)
-        console_mounts = mounts(args.pbx, console, args.ssh_key)
+        console_mounts = mounts(console_host, console, args.ssh_key)
         classes = parse_classes(run(ssh_command(
             args.pbx, f"docker exec {shlex.quote(freepbx)} asterisk -rx 'moh show classes'",
             args.ssh_key)))
@@ -437,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
             args.ssh_key)))
         in_asterisk = parse_counts(count_directories(args.pbx, freepbx, MOH_MOUNT,
                                                      args.ssh_key))
-        publish_text = count_directories(args.pbx, console, "", args.ssh_key)
+        publish_text = count_directories(console_host, console, "", args.ssh_key)
         included = read_includes(args.pbx, freepbx, args.ssh_key)
     except Unreadable as error:
         print(f"FAIL  {error}", file=sys.stderr)
