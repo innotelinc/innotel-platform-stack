@@ -50,6 +50,15 @@ dashboard says *which* class went quiet rather than only that the check went red
 Reads the two containers over ssh, the way `check-pbx-console.py` does. No credential is
 used or stored: everything here is `docker exec` and `docker inspect`.
 
+WHICH SWITCH
+------------
+The estate has one Asterisk, and it is not necessarily FreePBX. A console that adopts an
+engine names it in `ENGINE_CONTAINER`, exactly as `check-pbx-console.py` reads it; when
+that is set, the classes, `moh show files` and the mount at `/var/lib/asterisk/moh` are
+read from that engine on the console's host, and `--pbx` is not consulted at all. Reading
+FreePBX on a host where it has been stopped would report every class as silence on a
+switch nobody calls.
+
 Run it on the edge (it needs the PBX over ssh):
 
     ./scripts/check-pbx-moh.py
@@ -83,7 +92,7 @@ except ImportError:  # a bare copy still has to run: --prom is then simply unava
 #: The `check` label this check publishes under (`estate-checks.yml` alerts on it).
 CHECK = "pbx_moh"
 
-CONSOLE_PORT = 8097
+CONSOLE_PORT = 8082
 #: Where Asterisk reads the classes, and therefore where the console's media directory
 #: has to be mounted. `musiconhold_console.conf` names a *subdirectory* of this.
 MOH_MOUNT = "/var/lib/asterisk/moh"
@@ -137,6 +146,24 @@ def ssh_command(pbx: str, command: str, ssh_key: str | None) -> list[str]:
     if ssh_key:
         prefix += ["-i", ssh_key, "-o", "IdentitiesOnly=yes"]
     return [*prefix, f"root@{pbx}", command]
+
+
+def engine_adopted(host: str, container: str, ssh_key: str | None) -> str | None:
+    """The engine this console adopts, or None when it owns its own switch.
+
+    `ENGINE_CONTAINER` is what makes a deployment an adoption: the console reports and
+    powers a container it did not create, and that container's own Asterisk is the
+    switch whose classes are read here.
+    """
+    fmt = "{{range .Config.Env}}{{println .}}{{end}}"
+    try:
+        env = run(ssh_command(host, f"docker inspect {container} --format '{fmt}'", ssh_key))
+    except Unreadable:
+        return None
+    for line in env.splitlines():
+        if line.startswith("ENGINE_CONTAINER="):
+            return line.split("=", 1)[1].strip() or None
+    return None
 
 
 def container_on(pbx: str, pattern: str, ssh_key: str | None, what: str) -> str:
@@ -430,24 +457,34 @@ def main(argv: list[str] | None = None) -> int:
     failures: list[str] = []
 
     try:
-        freepbx = container_on(args.pbx, "^freepbx-", args.ssh_key, "FreePBX")
         console = console_container(console_host, args.ssh_key)
-        moh_mounts = mounts(args.pbx, freepbx, args.ssh_key)
+        # An adoption deployment names the engine it drives, and that engine is the
+        # switch whose classes are played: a plain Asterisk beside the console, not
+        # FreePBX. Reading FreePBX here would audit a switch the estate has stopped.
+        adopted = engine_adopted(console_host, console, args.ssh_key)
+        switch_host = console_host if adopted else args.pbx
+        freepbx = (container_on(switch_host, f"^{adopted}$", args.ssh_key, "engine") if adopted
+                   else container_on(args.pbx, "^freepbx-", args.ssh_key, "FreePBX"))
+        moh_mounts = mounts(switch_host, freepbx, args.ssh_key)
         console_mounts = mounts(console_host, console, args.ssh_key)
         classes = parse_classes(run(ssh_command(
-            args.pbx, f"docker exec {shlex.quote(freepbx)} asterisk -rx 'moh show classes'",
+            switch_host, f"docker exec {shlex.quote(freepbx)} asterisk -rx 'moh show classes'",
             args.ssh_key)))
         played = parse_files(run(ssh_command(
-            args.pbx, f"docker exec {shlex.quote(freepbx)} asterisk -rx 'moh show files'",
+            switch_host, f"docker exec {shlex.quote(freepbx)} asterisk -rx 'moh show files'",
             args.ssh_key)))
-        in_asterisk = parse_counts(count_directories(args.pbx, freepbx, MOH_MOUNT,
+        in_asterisk = parse_counts(count_directories(switch_host, freepbx, MOH_MOUNT,
                                                      args.ssh_key))
         publish_text = count_directories(console_host, console, "", args.ssh_key)
-        included = read_includes(args.pbx, freepbx, args.ssh_key)
+        included = read_includes(switch_host, freepbx, args.ssh_key)
     except Unreadable as error:
         print(f"FAIL  {error}", file=sys.stderr)
         publish(False)
         return 2
+
+    if adopted:
+        print(f"PASS  {'adopted engine':24} {adopted} on {switch_host} "
+              "(the console drives it, not FreePBX)")
 
     # 1. The mount Asterisk reads, and the second path the console's config names.
     mounted = mount_at(moh_mounts, MOH_MOUNT)

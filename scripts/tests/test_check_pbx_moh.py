@@ -181,6 +181,25 @@ class ParseCase(unittest.TestCase):
         self.assertEqual(self.moh.CONSOLE_INCLUDE, "musiconhold_console.conf")
         self.assertEqual(self.moh.FREEPBX_INCLUDE, "musiconhold_additional.conf")
 
+    def test_the_switch_is_the_engine_the_console_adopts(self):
+        # The estate has one Asterisk and it is not necessarily FreePBX: a console that
+        # names ENGINE_CONTAINER drives that container, and its classes are the ones a
+        # caller hears. Reading `^freepbx-` there audits a switch nobody calls.
+        original = self.moh.run
+        self.addCleanup(setattr, self.moh, "run", original)
+        self.moh.run = lambda command, timeout=25: "ENGINE_CONTAINER=telno-engine\n"
+        self.assertEqual(self.moh.engine_adopted("192.168.1.53", "asterisk-console", None),
+                         "telno-engine")
+
+    def test_a_console_that_owns_its_switch_adopts_nothing(self):
+        # FreePBX deployments have no ENGINE_CONTAINER, and an empty one is the same fact.
+        original = self.moh.run
+        self.addCleanup(setattr, self.moh, "run", original)
+        for env in ("MOH_PUBLISH_DIR=/data/media/moh\n", "ENGINE_CONTAINER=\n"):
+            self.moh.run = lambda command, timeout=25, env=env: env
+            self.assertIsNone(
+                self.moh.engine_adopted("192.168.1.53", "asterisk-console", None))
+
     def test_the_config_timer_is_the_reconciler_the_installer_installs(self):
         # The check asserts the timer by name, and the installer installs it by name. If
         # the two drift, the check reads a unit nobody installs and the repair job is

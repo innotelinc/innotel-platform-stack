@@ -16,4 +16,4 @@ Type=oneshot
 WorkingDirectory=/opt/innotel/estate-checks
 # No EnvironmentFile: everything here is `docker exec` and `docker inspect` over ssh, the
 # same way the check reads the PBX, and no credential is stored.
-ExecStart=/usr/bin/python3 /opt/innotel/estate-checks/ensure-pbx-moh.py
+ExecStart=/usr/bin/python3 /opt/innotel/estate-checks/ensure-pbx-moh.py --pbx 192.168.1.53 --console-host 192.168.1.53

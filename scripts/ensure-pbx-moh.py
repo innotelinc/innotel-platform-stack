@@ -35,11 +35,20 @@ A missing `musiconhold.conf` itself is not repaired: the file is FreePBX's, and 
 one would replace its `custom`/`additional` includes with this repository's idea of them.
 It exits 1 and says so instead.
 
-Run it on the edge (it reads FreePBX over ssh, the same way the check does):
+WHICH SWITCH
+------------
+A console that adopts an engine names it in `ENGINE_CONTAINER`, exactly as
+`check-pbx-moh.py` reads it: the files this job owns are inside that engine, on the
+console's host, and `--pbx` is not consulted. There the include file is this job's to
+create — a plain Asterisk has no FreePBX-generated file whose includes must survive — so a
+missing one is written rather than refused.
+
+Run it on the edge (it reads the switch over ssh, the same way the check does):
 
     ./scripts/ensure-pbx-moh.py
     ./scripts/ensure-pbx-moh.py --dry-run
     ./scripts/ensure-pbx-moh.py --pbx 192.168.1.52 --ssh-key /root/.ssh/id_ed25519
+    ./scripts/ensure-pbx-moh.py --pbx 192.168.1.53 --console-host 192.168.1.53
 
 Exit codes: 0 = already right, or put right and read back; 1 = a file it must have is
 missing, or the repair did not take; 2 = something could not be read.
@@ -104,6 +113,35 @@ def container_on(pbx: str, pattern: str, ssh_key: str | None) -> str:
     if len(names) != 1:
         raise Unreadable(f"{pbx}: expected one FreePBX container, found {names or 'none'}")
     return names[0]
+
+
+#: The console's HTTP port: the container is found by what publishes it, because compose
+#: renames containers and the name is not the fact this job needs.
+CONSOLE_PORT = 8082
+
+
+def console_container(host: str, ssh_key: str | None) -> str:
+    """The console, found by the port it publishes."""
+    names = [line.strip() for line in run(ssh_command(
+        host, f"docker ps --filter publish={CONSOLE_PORT} --format '{{{{.Names}}}}'",
+        ssh_key)).splitlines() if line.strip()]
+    if len(names) != 1:
+        raise Unreadable(f"{host}: expected one container publishing :{CONSOLE_PORT}, "
+                         f"found {names or 'none'}")
+    return names[0]
+
+
+def engine_adopted(host: str, container: str, ssh_key: str | None) -> str | None:
+    """The engine this console adopts, or None when it owns its own switch."""
+    fmt = "{{range .Config.Env}}{{println .}}{{end}}"
+    try:
+        env = run(ssh_command(host, f"docker inspect {container} --format '{fmt}'", ssh_key))
+    except Unreadable:
+        return None
+    for line in env.splitlines():
+        if line.startswith("ENGINE_CONTAINER="):
+            return line.split("=", 1)[1].strip() or None
+    return None
 
 
 @dataclass
@@ -226,15 +264,22 @@ def is_console_include(line: str) -> bool:
     return value.rsplit("/", 1)[-1] == CONSOLE_INCLUDE
 
 
-def reconcile_includes(text: str | None) -> str | None:
+def reconcile_includes(text: str | None, own_file: bool = False) -> str | None:
     """`musiconhold.conf` with the console's include last, or None when it already is.
 
     Asterisk reads the file top to bottom and a later section replaces an earlier one of
     the same name, so `musiconhold_additional.conf` has to come first. Duplicates of the
     console's own line are dropped rather than multiplied by repeated repairs.
+
+    `own_file` is the adoption case: the engine defines its classes and nothing else reads
+    this file, so a missing one is written with just the console's include instead of
+    being left for a person — there is no FreePBX preamble to preserve.
     """
     if text is None:
-        return None
+        if not own_file:
+            return None
+        return (";\n; Music on hold class definitions.\n;\n"
+                f"#include {CONSOLE_INCLUDE}\n")
     lines = text.splitlines()
     kept = [line for line in lines if not is_console_include(line)]
     kept.append(f"#include {CONSOLE_INCLUDE}")
@@ -311,20 +356,29 @@ def reload_and_read(pbx: str, container: str, ssh_key: str | None) -> dict[str, 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pbx", default="192.168.1.52", help="the PBX host (default %(default)s)")
+    parser.add_argument("--console-host", default=None,
+                        help="host running the console (default: the PBX host)")
     parser.add_argument("--ssh-key", help="key for the PBX host (the ssh default if unset)")
     parser.add_argument("--dry-run", action="store_true",
                         help="say what would change, write nothing")
     args = parser.parse_args(argv)
+    console_host = args.console_host or args.pbx
 
     try:
-        freepbx = container_on(args.pbx, "^freepbx-", args.ssh_key)
-        class_text, include_text = read_state(args.pbx, freepbx, args.ssh_key)
+        console = console_container(console_host, args.ssh_key)
+        # Adoption: the engine the console names is the switch whose classes are played.
+        # Its files are the ones to reconcile, and FreePBX is not consulted at all.
+        adopted = engine_adopted(console_host, console, args.ssh_key)
+        switch_host = console_host if adopted else args.pbx
+        switch = (container_on(switch_host, f"^{adopted}$", args.ssh_key) if adopted
+                  else container_on(args.pbx, "^freepbx-", args.ssh_key))
+        class_text, include_text = read_state(switch_host, switch, args.ssh_key)
     except Unreadable as error:
         print(f"ensure-pbx-moh: {error}", file=sys.stderr)
         return 2
 
-    if include_text is None:
-        print(f"ensure-pbx-moh: {INCLUDE_FILE} does not exist inside {freepbx}; it is "
+    if include_text is None and not adopted:
+        print(f"ensure-pbx-moh: {INCLUDE_FILE} does not exist inside {switch}; it is "
               "FreePBX's own file, so this job will not invent one — restore the "
               "asterisk-config volume, then run it again", file=sys.stderr)
         return 1
@@ -333,12 +387,12 @@ def main(argv: list[str] | None = None) -> int:
     class_plan = reconcile_classes(class_text)
     if class_plan is not None:
         changes[CLASS_FILE] = class_plan
-    include_plan = reconcile_includes(include_text)
+    include_plan = reconcile_includes(include_text, own_file=bool(adopted))
     if include_plan is not None:
         changes[INCLUDE_FILE] = include_plan
 
     if not changes:
-        print(f"ensure-pbx-moh: {freepbx}: " +
+        print(f"ensure-pbx-moh: {switch}: " +
               ", ".join(f"[{name}] {directory}" for name, directory in CLASSES.items()) +
               f" and the {CONSOLE_INCLUDE} include are in place (unchanged)")
         return 0
@@ -350,10 +404,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        directory = backup(args.pbx, freepbx, args.ssh_key)
+        directory = backup(switch_host, switch, args.ssh_key)
         for path, content in changes.items():
-            write_file(args.pbx, freepbx, path, content, args.ssh_key)
-        found = reload_and_read(args.pbx, freepbx, args.ssh_key)
+            write_file(switch_host, switch, path, content, args.ssh_key)
+        found = reload_and_read(switch_host, switch, args.ssh_key)
     except Unreadable as error:
         print(f"ensure-pbx-moh: {error}", file=sys.stderr)
         return 1
@@ -365,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
               f"`moh show classes` reads {wrong} — the repair did not take",
               file=sys.stderr)
         return 1
-    print(f"ensure-pbx-moh: {freepbx}: rewrote {', '.join(changes)} (backup {directory}); "
+    print(f"ensure-pbx-moh: {switch}: rewrote {', '.join(changes)} (backup {directory}); "
           "`moh show classes` reads " +
           ", ".join(f"{name}={found[name]}" for name in CLASSES))
     return 0
