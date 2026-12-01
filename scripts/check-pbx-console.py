@@ -70,7 +70,7 @@ except ImportError:  # a bare copy still has to run: --prom is then simply unava
 #: The `check` label this check publishes under (`estate-checks.yml` alerts on it).
 CHECK = "console_ami"
 
-CONSOLE_PORT = 8097
+CONSOLE_PORT = 8082
 AMI_PORT = 5038
 BRIDGE_PREFIX = "ami-bridge"
 
