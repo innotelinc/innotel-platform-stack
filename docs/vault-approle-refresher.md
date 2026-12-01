@@ -21,7 +21,9 @@ Two facts make this the placement:
    network; it is not usable from a guest.
 2. Logs in, writes the token to a temporary file **in the target directory**, `chmod 600`,
    `chown --reference` the existing file (onyx's is not root's), and renames it into place, so
-   a reader never sees a half-written token.
+   a reader never sees a half-written token. `VAULT_TOKEN_OWNER=<uid:gid>` and
+   `VAULT_TOKEN_MODE` (default `600`) are then applied to the result, so a token that had to
+   be **created** is readable by the product too, not only one that already existed.
 3. Calls `lookup-self` with the token it just wrote and **exits non-zero** if that is not 200.
    A dead `secret_id` is then a failed unit with a reason, not a file that looks refreshed.
 
@@ -37,6 +39,7 @@ install -d -m 0700 /etc/vault-approle
 # The credentials, from the host that holds them:
 #   /usr/src/projects/complete/1-primary/cerulean/data/vault/approle/<product>.env
 # plus TOKEN_PATH=<the file the product mounts>, and VAULT_ADDR set to the public name.
+# Add VAULT_TOKEN_OWNER=<uid:gid the product runs as> whenever that is not root.
 $EDITOR /etc/vault-approle/<product>.env      # 0600, root
 systemctl daemon-reload
 systemctl enable --now vault-approle-token@<product>.timer
@@ -80,7 +83,10 @@ sha256sum <TOKEN_PATH>; docker exec <container> sha256sum <path the product read
 
 and the reader has to be able to open it: the file is `0600`, so its owner must be the uid
 the product runs as. `signara` runs as uid 100, and its token is `chown 100:101` — a
-`root:root` token is mounted and unreadable, which looks exactly like no token at all.
+`root:root` token is mounted and unreadable, which looks exactly like no token at all. That is
+why the owner is **declared** in the env (`VAULT_TOKEN_OWNER=100:101`) instead of repaired by
+hand afterwards: without it, deleting the token and letting the timer recreate it produces a
+`root:root` file the running product cannot read.
 
 ## The static token it replaces
 

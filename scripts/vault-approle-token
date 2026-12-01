@@ -10,6 +10,12 @@ P=${1:?product}
 . "/etc/vault-approle/$P.env"
 [ -n "${VAULT_ROLE_ID:-}" ] && [ -n "${VAULT_SECRET_ID:-}" ] || { echo "no approle creds in env"; exit 1; }
 
+# Who must be able to read the file, and with what mode. The product runs as a fixed uid, and
+# a token that had to be recreated after deletion would land as root:root 0600 — mounted into
+# the product and unreadable, which looks exactly like no token at all (signara is uid 100).
+TOKEN_OWNER=${VAULT_TOKEN_OWNER:-}
+TOKEN_MODE=${VAULT_TOKEN_MODE:-600}
+
 resp=$(curl -sk --max-time 20 -H 'Content-Type: application/json' \
   -d "{\"role_id\":\"$VAULT_ROLE_ID\",\"secret_id\":\"$VAULT_SECRET_ID\"}" \
   "$VAULT_ADDR/v1/auth/approle/login") || { echo "approle login request failed"; exit 1; }
@@ -32,6 +38,10 @@ if [ -e "$TOKEN_PATH" ]; then
 else
   mv "$tmp" "$TOKEN_PATH"
 fi
+# Apply the declared owner and mode whichever branch ran: `mv` above creates a root-owned
+# file, and `chown --reference` only inherits whatever the previous file happened to be.
+if [ -n "$TOKEN_OWNER" ]; then chown "$TOKEN_OWNER" "$TOKEN_PATH"; fi
+chmod "$TOKEN_MODE" "$TOKEN_PATH"
 
 # Prove the token just written works, so a stale secret_id is loud rather than silent.
 code=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' \
