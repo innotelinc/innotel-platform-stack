@@ -20,8 +20,18 @@ dir=$(dirname "$TOKEN_PATH")
 tmp=$(mktemp "$dir/.token.XXXXXX")
 printf '%s\n' "$tok" > "$tmp"
 chmod 600 "$tmp"
-if [ -e "$TOKEN_PATH" ]; then chown --reference="$TOKEN_PATH" "$tmp"; fi
-mv "$tmp" "$TOKEN_PATH"
+if [ -e "$TOKEN_PATH" ]; then
+  chown --reference="$TOKEN_PATH" "$tmp"
+  # Write through the existing inode instead of moving a new file over it. A container
+  # that bind-mounts this one file holds the inode, not the path: `mv` leaves it reading
+  # the token that was there when the container started, however often this runs.
+  # Measured on .44, 2026-12-01: the running API still read a token this job had
+  # replaced sixteen minutes earlier, and only a restart picked the new one up.
+  cat "$tmp" > "$TOKEN_PATH"
+  rm -f "$tmp"
+else
+  mv "$tmp" "$TOKEN_PATH"
+fi
 
 # Prove the token just written works, so a stale secret_id is loud rather than silent.
 code=$(curl -sk --max-time 20 -o /dev/null -w '%{http_code}' \

@@ -60,6 +60,28 @@ The heal is easiest to trust when it is done on purpose: overwrite the file with
 token, run the service, and watch it come back with one that answers 200 — then restart the
 product against the file it now holds.
 
+## The file the product is already holding
+
+A container that mounts the token file bind-mounts one **inode**, not a path. Replacing the
+file with `mv` therefore leaves the running process reading the token that was there when it
+started, however often the timer runs — measured on `.44` on 2026-12-01, where the API still
+held a token the job had replaced sixteen minutes earlier, and only a restart picked up the
+new one. So the refresher writes through the existing file (`cat tmp > $TOKEN_PATH`) and
+falls back to `mv` only when there is no file to write through.
+
+That makes two things worth checking, not one:
+
+```sh
+# The token reached the process, not just the host: same inode, same bytes.
+stat -c '%i %s' <TOKEN_PATH>
+docker exec <container> stat -c '%i %s' <path the product reads>
+sha256sum <TOKEN_PATH>; docker exec <container> sha256sum <path the product reads>
+```
+
+and the reader has to be able to open it: the file is `0600`, so its owner must be the uid
+the product runs as. `signara` runs as uid 100, and its token is `chown 100:101` — a
+`root:root` token is mounted and unreadable, which looks exactly like no token at all.
+
 ## The static token it replaces
 
 Cerulean's bootstrap kept one static token per product under its own `data/vault/token/`, and
