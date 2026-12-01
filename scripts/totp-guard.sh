@@ -74,7 +74,7 @@ publish() { # publish <title> <priority> <tags> <body>
 
 command -v incus >/dev/null 2>&1 || { printf 'cannot check: incus is not available here\n'; exit 2; }
 
-raw=$(incus exec "$AUTH_INSTANCE" -- docker exec \
+if ! raw=$(incus exec "$AUTH_INSTANCE" -- docker exec \
   -e DJANGO_SETTINGS_MODULE=authentik.root.settings "$AUTH_CONTAINER" "$PYTHON" -c '
 import django
 django.setup()
@@ -82,8 +82,7 @@ from django.apps import apps
 T = apps.get_model("authentik_stages_authenticator_totp", "TOTPDevice")
 for d in T.objects.select_related("user").order_by("pk"):
     print("%s|%s|%s" % (d.user.username, d.confirmed, d.last_used))
-' 2>/dev/null)
-if [ "$?" -ne 0 ]; then
+' 2>/dev/null); then
   printf 'cannot check: Authentik did not answer (incus/ORM)\n'
   exit 2
 fi

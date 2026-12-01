@@ -93,7 +93,10 @@ notify() {  # title, priority, tags, body
 URL=${NTFY_URL:-http://192.168.1.71:2586}
 TOPIC=${NTFY_TOPIC:-}
 [ -n "$TOPIC" ] || { log "CANNOT RUN: NTFY_TOPIC is not set"; exit 2; }
-[ -n "${NTFY_USER:-}" ] && [ -n "${NTFY_PASSWORD:-}" ] || { log "CANNOT RUN: no ntfy credential"; exit 2; }
+if [ -z "${NTFY_USER:-}" ] || [ -z "${NTFY_PASSWORD:-}" ]; then
+  log "CANNOT RUN: no ntfy credential"
+  exit 2
+fi
 
 mkdir -p "$STATE_DIR"
 

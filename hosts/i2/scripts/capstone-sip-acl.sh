@@ -9,20 +9,21 @@ LAN="192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 127.0.0.0/8"
 
 prune() {  # $1=table $2=chain $3=jump target — keep exactly one jump, matching PORTS
   iptables -t "$1" -S "$2" 2>/dev/null | grep -F -- "-j $3" | sed 's/^-A /-D /' | while read -r rule; do
-    iptables -t "$1" $rule 2>/dev/null || true
+    read -r -a rule_args <<<"$rule"
+    iptables -t "$1" "${rule_args[@]}" 2>/dev/null || true
   done
 }
 
 build() {  # $1 = chain
-  iptables -n -L CAPSTONE_SIP_$1 >/dev/null 2>&1 || iptables -N CAPSTONE_SIP_$1
-  iptables -F CAPSTONE_SIP_$1
+  iptables -n -L CAPSTONE_SIP_"$1" >/dev/null 2>&1 || iptables -N CAPSTONE_SIP_"$1"
+  iptables -F CAPSTONE_SIP_"$1"
   for src in 208.100.60.0/24 $LAN; do
-    iptables -A CAPSTONE_SIP_$1 -s "$src" -j RETURN
+    iptables -A CAPSTONE_SIP_"$1" -s "$src" -j RETURN
   done
-  iptables -A CAPSTONE_SIP_$1 -m limit --limit 10/min --limit-burst 20 -j LOG --log-prefix "CAPSTONE-SIP-IN-DROP " --log-level 4
-  iptables -A CAPSTONE_SIP_$1 -j DROP
-  prune filter "$1" CAPSTONE_SIP_$1
-  iptables -A "$1" -p udp -m multiport --dports "$PORTS" -j CAPSTONE_SIP_$1
+  iptables -A CAPSTONE_SIP_"$1" -m limit --limit 10/min --limit-burst 20 -j LOG --log-prefix "CAPSTONE-SIP-IN-DROP " --log-level 4
+  iptables -A CAPSTONE_SIP_"$1" -j DROP
+  prune filter "$1" CAPSTONE_SIP_"$1"
+  iptables -A "$1" -p udp -m multiport --dports "$PORTS" -j CAPSTONE_SIP_"$1"
 }
 
 build_raw() {

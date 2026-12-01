@@ -5,14 +5,14 @@ set -u
 PORTS="5060,5065"
 LAN="192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 127.0.0.0/8"
 build() {  # $1 = chain
-  iptables -n -L CAPSTONE_SIP_$1 >/dev/null 2>&1 || iptables -N CAPSTONE_SIP_$1
-  iptables -F CAPSTONE_SIP_$1
+  iptables -n -L CAPSTONE_SIP_"$1" >/dev/null 2>&1 || iptables -N CAPSTONE_SIP_"$1"
+  iptables -F CAPSTONE_SIP_"$1"
   for src in 208.100.60.66 208.100.60.17 $LAN; do
-    iptables -A CAPSTONE_SIP_$1 -s "$src" -j RETURN
+    iptables -A CAPSTONE_SIP_"$1" -s "$src" -j RETURN
   done
-  iptables -A CAPSTONE_SIP_$1 -j DROP
-  iptables -C $1 -p udp -m multiport --dports "$PORTS" -j CAPSTONE_SIP_$1 2>/dev/null \
-    || iptables -A $1 -p udp -m multiport --dports "$PORTS" -j CAPSTONE_SIP_$1
+  iptables -A CAPSTONE_SIP_"$1" -j DROP
+  iptables -C "$1" -p udp -m multiport --dports "$PORTS" -j CAPSTONE_SIP_"$1" 2>/dev/null \
+    || iptables -A "$1" -p udp -m multiport --dports "$PORTS" -j CAPSTONE_SIP_"$1"
 }
 build_raw() {  # raw PREROUTING: before conntrack and before any ACCEPT, so DNAT and docker-proxy both hit it
   iptables -t raw -n -L CAPSTONE_SIP_RAW >/dev/null 2>&1 || iptables -t raw -N CAPSTONE_SIP_RAW

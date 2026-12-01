@@ -58,7 +58,6 @@ else
   fi
 fi
 
-prev_code=$(awk -F= '$1=="code"{print $2}' "$STATE" 2>/dev/null)
 printf 'up=%s\ncode=%s\ndowns=%s\n' "$up" "$code" "$downs" >"$STATE"
 say "code=$code up=$up downs=$downs prev=${prev_up:-none}->$code"
 

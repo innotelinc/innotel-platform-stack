@@ -314,6 +314,8 @@ PING_STORE_CONTAINER=${SSO_SESSIONS_CONTAINER:-cerulean-sso-sessions}
 # container takes whichever one is set instead of this script knowing it per store.
 judge_store() {
   _c=$1; _label=$2
+  # The container's own shell expands these, not this script.
+  # shellcheck disable=SC2016
   _aof=$(incus exec "$PROXY_INSTANCE" -- docker exec "$_c" sh -c \
       'set -- "$GATEWAY_SSO_REDIS_PASSWORD" "$SSO_SESSION_REDIS_PASSWORD"
        for _v do [ -n "$_v" ] && { REDISCLI_AUTH=$_v; export REDISCLI_AUTH; break; }; done
@@ -371,6 +373,8 @@ fi
 # with a starting container is the one false page this leg could send. An instance
 # whose Docker cannot be asked at all is logged and skipped -- a broken read must
 # never become a page.
+# The remote sh expands these, not this script.
+# shellcheck disable=SC2016
 SCAN_SCRIPT='command -v docker >/dev/null 2>&1 || { echo NO-DOCKER; exit 0; }
 list=$(docker ps --filter status=running --format "{{.Names}}" 2>/dev/null) || { echo DOCKER-DOWN; exit 0; }
 for c in $list; do docker top "$c" >/dev/null 2>&1 || echo "ZOMBIE $c"; done

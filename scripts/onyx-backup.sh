@@ -62,6 +62,7 @@ NTFY_TOPIC=${NTFY_TOPIC:-estate}
 # added host" warning while verifying nothing. Command-line options win over that
 # file, so a host answering with a different key is refused rather than used.
 read -r -a SSH_OPTS <<<"${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$KNOWN_HOSTS -o GlobalKnownHostsFile=/dev/null -o CheckHostIP=no}"
+# shellcheck disable=SC2029  # the remote command expands these locally on purpose
 ssh_run() { local host=$1; shift; ssh "${SSH_OPTS[@]}" "$host" "$@"; }
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
@@ -216,6 +217,7 @@ scp -q "${SSH_OPTS[@]}" "$WORK"/* "$ONYX_HOST:/tmp/onyx-push-$TS/"
 # Every `incus` call below takes stdin from /dev/null. This script arrives over ssh
 # as `bash -s`, i.e. on stdin, and incus exec consumes stdin — the first call in
 # the block would swallow the rest of the script and leave the set unpushed.
+# shellcheck disable=SC2029
 onyx_hashes=$(ssh "${SSH_OPTS[@]}" "$ONYX_HOST" \
   "TS='$TS' D='$ONYX_DIR' M='$ONYX_MIRROR_DIR' C='$ONYX_CONTAINER' bash -s" <<'REMOTE'
 set -euo pipefail
@@ -244,6 +246,7 @@ verify_hashes i4 \
 # candidates, so the `backups` parent and anything a person left there are
 # untouched. This runs only after the new set is copied and verified.
 log "run $TS: applying retention (keep $KEEP)"
+# shellcheck disable=SC2029
 pruned=$(ssh "${SSH_OPTS[@]}" "$ONYX_HOST" \
   "TS='$TS' D='$ONYX_DIR' M='$ONYX_MIRROR_DIR' C='$ONYX_CONTAINER' KEEP='$KEEP' bash -s" <<'REMOTE'
 set -uo pipefail

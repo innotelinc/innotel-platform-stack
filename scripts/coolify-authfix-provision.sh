@@ -10,7 +10,7 @@ FILES="usr/local/sbin/coolify-nginx-authfix.sh usr/local/sbin/coolify-nginx-auth
 exec >>"$LOG" 2>&1
 echo "--- $(date -Is) provision start"
 incus info coolify >/dev/null 2>&1 || { echo "instance absent; nothing to do"; exit 0; }
-for i in $(seq 1 60); do incus exec coolify -- true >/dev/null 2>&1 && break; sleep 3; done
+for _ in $(seq 1 60); do incus exec coolify -- true >/dev/null 2>&1 && break; sleep 3; done
 incus exec coolify -- true >/dev/null 2>&1 || { echo "instance not exec-ready"; exit 1; }
 mkdir -p "$B"
 if [ ! -s "$B/usr/local/sbin/coolify-nginx-authfix.sh" ]; then

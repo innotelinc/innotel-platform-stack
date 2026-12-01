@@ -250,8 +250,9 @@ reset() { : > "$STATE"; : > "$STAMP"; : > "$OKSTAMP"; : > "$LOG"; : > "$POSTS"; 
 RC=0
 run() { # run <label> ; verdict and peer behaviour come from the environment
   nrun=$((nrun + 1))
+  local stub_url="$STUB_URL"
   PATH="$TMP/bin:$PATH" REAL_CURL="$REAL_CURL" FAKE_LOG="$LOG" \
-  STUB_URL="$STUB_URL" STUB_VERDICT="${STUB_VERDICT:-ok}" \
+  STUB_URL="$stub_url" STUB_VERDICT="${STUB_VERDICT:-ok}" \
   FAKE_PEER_STATE="${FAKE_PEER_STATE:-}" FAKE_PROBE_RC="${FAKE_PROBE_RC:-0}" \
   FAKE_ZOMBIES="${FAKE_ZOMBIES:-}" FAKE_INSPECT_RC="${FAKE_INSPECT_RC:-0}" \
   FAKE_INSTANCES="${FAKE_INSTANCES-proxy}" FAKE_ZOMBIES_LOCAL="${FAKE_ZOMBIES_LOCAL:-}" \
@@ -262,7 +263,7 @@ run() { # run <label> ; verdict and peer behaviour come from the environment
   FAKE_PING_STORE_RC="${FAKE_PING_STORE_RC:-0}" FAKE_PING_STORE_AOF="${FAKE_PING_STORE_AOF-yes}" \
   FAKE_PING_STORE_MOUNTS="${FAKE_PING_STORE_MOUNTS-volume:cerulean_cerulean-sso-sessions-data:/data }" \
   SSO_SESSIONS_ADDR="${SSO_SESSIONS_ADDR-192.168.1.71:16380}" HC_LOCAL_SCAN="$TMP/bin/scan" \
-  GATEWAY_URL="$STUB_URL" GATEWAY_HC_MODE="${HC_MODE:-remote}" \
+  GATEWAY_URL="$stub_url" GATEWAY_HC_MODE="${HC_MODE:-remote}" \
   HC_PEERS="i1=192.168.1.51 i2=192.168.1.52" HC_SELF_IP=192.168.1.54 \
   HC_ORIGIN=i4 GATEWAY_HC_STATE="$STATE" GATEWAY_HC_LOGIN_STAMP="$STAMP" \
   GATEWAY_HC_LOGIN_OK_STAMP="$OKSTAMP" LOGIN_MAX_AGE="${LOGIN_MAX_AGE:-86400}" \
