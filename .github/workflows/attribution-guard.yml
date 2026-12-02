@@ -6,11 +6,16 @@
 # naming anyone else, "Generated with/by <AI tool>", credit lines) in:
 #   - commit messages introduced by this push/PR,
 #   - the PR title/body (pull requests),
-#   - lines added to any file in the push/PR.
+#   - lines added to any file in the push/PR,
+#   - the author/committer address on the commits the push/PR introduces (a
+#     typo'd user.email would otherwise stamp every commit the client makes).
+# Addresses are checked on new commits only: a repository whose older history
+# predates the policy can carry machine or bot addresses that it does not own
+# and must not have to rewrite.
 #
 # The actual patterns live in .githooks/guard-lib (shared with the local
 # commit-msg/pre-commit hooks), so this workflow just sources that file and
-# feeds it the streams above. It never inspects author/committer identity.
+# feeds it the streams above, including each commit's author/committer address.
 #
 # Every run also scans the whole reachable history — messages and every added
 # line — so a trailer that entered before the guard existed, or through a
@@ -77,12 +82,13 @@ jobs:
           # historical trailers never block a release.
           if [ "${REF_TYPE:-}" = "tag" ]; then
             git log -1 --format=%B "${GITHUB_REF_NAME}" | guard_check_stream || fail=1
+            git log -1 --format='%ae%n%ce' "${GITHUB_REF_NAME}" | guard_check_identities || fail=1
             added="$(git show --format= --no-color -U0 "${GITHUB_REF_NAME}" -- . 2>/dev/null | grep '^+' | grep -v '^+++' | sed 's/^+//' || true)"
             if [ -n "$added" ]; then
               printf '%s\n' "$added" | guard_check_stream || fail=1
             fi
             if [ "$fail" -ne 0 ]; then
-              echo "::error::Attribution guard failed — only Darnel Hunter <dhunter@innotel.us> may be credited."
+              echo "::error::Attribution guard failed — only Darnel Hunter <dhunter@innotel.us> may be credited, and commits must carry an allowlisted author/committer address."
               exit 1
             fi
             echo "attribution guard: clean"
@@ -132,6 +138,22 @@ jobs:
             fi
           else
             git log --format=%B "$history_range" | guard_check_stream || fail=1
+          fi
+
+          # ── 1b. Author/committer addresses in the range ──────────────
+          # Content rules cannot see a commit's identity, so a client whose
+          # user.email was typo'd (dhunter@inotel.us) would stamp every commit
+          # it makes and pass every other rule. Hold the range to the same
+          # allowlist the local pre-commit hook applies.
+          if [ -n "$base" ] && [ -n "$head" ]; then
+            if git rev-parse --verify --quiet "${base}^{commit}" >/dev/null 2>&1 \
+               && git merge-base --is-ancestor "$base" "$head" >/dev/null 2>&1; then
+              git log --format='%ae%n%ce' "${base}..${head}" | guard_check_identities || fail=1
+            else
+              git log -1 --format='%ae%n%ce' "$head" | guard_check_identities || fail=1
+            fi
+          else
+            git log --format='%ae%n%ce' "$history_range" | guard_check_identities || fail=1
           fi
 
           # ── 2. PR title + body (content check only) ───────────────────
