@@ -139,6 +139,11 @@ class DashboardCase(unittest.TestCase):
         # other edge check is blind to because each one starts from a name.
         # `check-timer-subject` is the 49th, the same day: two timers had been left on
         # hosts their subject had moved off, and a failed oneshot was the only trace.
+        # `check-t54w-phone` is the 50th (2026-12-01): the reception handset's line can
+        # stop registering while every door answers, so no other check here sees it.
+        # `check-pbx-webrtc` is the 51st, the same day: the WSS path a browser softphone
+        # takes, added to the unit in the commit that followed the desk-phone check —
+        # and the threshold was left at 49 through both, the drift this test caught.
         unit = UNIT.read_text(encoding="utf-8")
         checks = set(re.findall(r"/opt/innotel/estate-checks/(check-[a-z0-9-]+)\.py", unit))
         self.assertTrue(checks, "the unit must run the checks")
