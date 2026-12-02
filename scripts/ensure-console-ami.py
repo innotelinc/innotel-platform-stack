@@ -76,6 +76,10 @@ AMI_PORT = 5038
 FIELDS = ("ami_host", "ami_port")
 #: The two it does not — read only to ask AMI whether it accepts them.
 CREDENTIAL = ("ami_user", "ami_secret")
+#: Fed to the setter's probe so it is not refused for length before it reads the table.
+#: It is not a credential and names no account: the probe's *username* is impossible, and
+#: the setter's refusal is what prints the accounts that do exist.
+PROBE_TEXT = "probe-only-not-a-credential"
 
 # The console image seeds its admin as this address rather than a bare `admin`;
 # a deployment that recreates the container keeps the address, not the old name.
@@ -144,11 +148,14 @@ def console_users(pbx: str, container: str, ssh_key: str | None) -> list[str]:
     deployed. Probing with a name that cannot exist makes the setter print the ones that do
     ("No user '__probe__'. Existing: ..."), which is stable across the image's migrations.
     """
-    # The password is long enough to pass the setter's own validation; the name cannot
-    # exist, which is what makes it print the ones that do.
+    # The password goes in on stdin, never as an argument: the image stopped accepting an
+    # argument on 2026-12-01 and answers its usage text with exit 2, so the probe silently
+    # stopped naming the accounts and this job failed every ten minutes for hours. It is
+    # long enough to pass the setter's own 12-character validation; the name cannot exist,
+    # which is what makes it print the ones that do.
     _, output = run_any(ssh_command(
-        pbx, f"docker exec {container} node server/set-password.js __no_such_user__ "
-             f"no-such-password-probe",
+        pbx, f"docker exec -i {container} sh -lc "
+             f"'printf %s {PROBE_TEXT} | node server/set-password.js __no_such_user__'",
         ssh_key))
     found = re.search(r"Existing:\s*(.+)", output)
     if not found:
@@ -166,9 +173,13 @@ def set_console_password(pbx: str, container: str, user: str, ssh_key: str | Non
     """
     if not CONSOLE_NAME.fullmatch(user):
         raise Unreadable(f"{container}: refusing to set a password for {user!r}")
+    # stdin, not argv: the setter refuses a password passed as an argument, and the
+    # container's own shell is what expands `$ADMIN_PASSWORD`, so the secret never
+    # appears in an argument list on the PBX host or in this process's argv either.
     run(ssh_command(
-        pbx, f'docker exec {container} sh -lc '
-             f"'node server/set-password.js {user} \"$ADMIN_PASSWORD\"'", ssh_key))
+        pbx, f"docker exec -i {container} sh -lc "
+             f"'printf %s \"$ADMIN_PASSWORD\" | node server/set-password.js {user}'",
+        ssh_key))
 
 
 def align_console_password(pbx: str, container: str, ssh_key: str | None,

@@ -51,10 +51,31 @@ class Accounts(unittest.TestCase):
             with self.assertRaises(self.job.Unreadable):
                 self.job.console_users("h", "c", None)
 
+    def test_the_probe_goes_in_on_stdin_and_never_in_the_argument_list(self):
+        # The image refuses an argument password (usage text, exit 2) since 2026-12-01,
+        # which is exactly how this job failed every ten minutes without saying so.
+        with mock.patch.object(self.job, "run_any", return_value=(2, PROBE)) as asked:
+            self.job.console_users("h", "c", None)
+        command = asked.call_args.args[0][-1]
+        self.assertIn("docker exec -i c", command)
+        self.assertIn("printf %s", command)
+        self.assertIn("| node server/set-password.js __no_such_user__", command)
+        self.assertNotIn("set-password.js __no_such_user__ " + self.job.PROBE_TEXT,
+                         command)
+
 
 class Alignment(unittest.TestCase):
     def setUp(self):
         self.job = load()
+
+    def test_the_password_is_piped_from_the_container_environment(self):
+        with mock.patch.object(self.job, "run", return_value="") as ran:
+            self.job.set_console_password("h", "c", "admin", None)
+        command = ran.call_args.args[0][-1]
+        self.assertIn("docker exec -i c sh -lc", command)
+        self.assertIn('printf %s "$ADMIN_PASSWORD" | node server/set-password.js admin',
+                      command)
+        self.assertNotIn("$ADMIN_PASSWORD\"'", command.replace("\\\"", "\""))
 
     def test_the_declared_account_is_the_one_that_moves(self):
         with mock.patch.object(self.job, "console_users",
