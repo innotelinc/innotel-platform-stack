@@ -528,22 +528,30 @@ def generate(group: str, root: Path | None = None) -> tuple[str, list[str], list
     extra_services = extras["services"]
 
     # The extras are hand-written, and every relative path in them is relative to
-    # `groups/` — the directory the generated file is read from, one level below
-    # the repos. A path written as the *old* group file had it (`build: ./oasis`,
-    # relative to the group dir) resolves to nothing here, and Docker would make
-    # a directory out of it instead of failing, so it is checked rather than
-    # trusted.
+    # `groups/` — the generated file's own directory. A path written as the
+    # *old* group file had it (`build: ./oasis`, relative to the group dir)
+    # resolves to nothing there, and Docker would make a directory out of it
+    # instead of failing, so it is checked rather than trusted.
+    #
+    # The file deploys at `<estate>/ips/groups/` (the generated repo paths in it
+    # are built the same way, `../../<group>/<repo>`), so the path is judged
+    # there: rooted at the estate the generator is reading (`root`, default: the
+    # estate beside this checkout). Judged against this checkout instead, a
+    # correct path warned as soon as the member repos were fetched elsewhere —
+    # which is exactly what the checks do, and what every regeneration of
+    # 5-dev did for oasis-mail's `../../5-dev/oasis`.
+    deployed = root / STACK_DIR.name / "groups"
     for name, body in extra_services.items():
         for line in body:
             found = re.match(r"^\s*(?:-\s*|(?:context|dockerfile|env_file|file|device):\s*)(\.{1,2}/[^:\s#]+)", line)
             if not found:
                 continue
-            target = (OUT_DIR / found.group(1)).resolve()
+            target = (deployed / found.group(1)).resolve()
             if not target.exists():
                 warnings.append(f"extras/{group}.yml: {name} points at "
-                                f"'{found.group(1)}', which does not exist from "
-                                f"groups/ — a path in the extras is relative to "
-                                f"that directory, not to the group dir")
+                                f"'{found.group(1)}', which does not resolve "
+                                f"under {root} — the estate the group compose "
+                                f"deploys into")
 
     # A group-own service wins the plain name: the repo's copy takes its prefix.
     for name, claimants in owners.items():
