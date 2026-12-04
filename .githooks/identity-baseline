@@ -1,0 +1,19 @@
+0507f6a
+# Identity baseline — the commit where the guard's identity rule arrived here.
+#
+# The first line is the value the guard reads (a commit already reachable from
+# main); everything after it is explanation. The attribution guard workflow
+# scans author/committer addresses from here on, and reads this file rather
+# than .githooks/attribution-baseline because the two rules arrived at
+# different times: the content policy has been here since before the first
+# commit, so there is no content baseline at all.
+#
+# Why a point is needed: 291 commits carry dev@innotelinc.com, and a handful
+# carry bot@innotel.us, admin@innotel.us, root@ontrak — and the agent
+# addresses buff@codebuff.com and noreply@codebuff.com — all made before
+# 0507f6a installed the allowlist (#22). They are already-published history,
+# and the identity rule does not ask that it be rewritten; the daily scheduled
+# run was failing on them instead of passing.
+#
+# Bump it only when history that predates the identity rule is imported;
+# never move it forward to excuse a commit made after the rule arrived.

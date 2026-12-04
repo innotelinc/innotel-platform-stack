@@ -11,7 +11,9 @@
 #     typo'd user.email would otherwise stamp every commit the client makes).
 # Addresses are checked on new commits only: a repository whose older history
 # predates the policy can carry machine or bot addresses that it does not own
-# and must not have to rewrite.
+# and must not have to rewrite. The identity rule arrived later than the
+# content policy, so its fallback scan reads .githooks/identity-baseline — a
+# grandfather point of its own — rather than the older content baseline.
 #
 # The actual patterns live in .githooks/guard-lib (shared with the local
 # commit-msg/pre-commit hooks), so this workflow just sources that file and
@@ -153,7 +155,17 @@ jobs:
               git log -1 --format='%ae%n%ce' "$head" | guard_check_identities || fail=1
             fi
           else
-            git log --format='%ae%n%ce' "$history_range" | guard_check_identities || fail=1
+            # The identity rule arrived later than the content policy, so its
+            # fallback scan starts at its own grandfather point: a commit
+            # stamped before the rule existed must not fail a scheduled run.
+            identity_range=HEAD
+            if [ -s .githooks/identity-baseline ]; then
+              identity_baseline="$(head -n 1 .githooks/identity-baseline | tr -d '[:space:]')"
+              if git cat-file -e "${identity_baseline}^{commit}" 2>/dev/null; then
+                identity_range="${identity_baseline}..HEAD"
+              fi
+            fi
+            git log --format='%ae%n%ce' "$identity_range" | guard_check_identities || fail=1
           fi
 
           # ── 2. PR title + body (content check only) ───────────────────
