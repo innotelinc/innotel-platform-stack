@@ -79,10 +79,11 @@ jobs:
             koalaman/shellcheck:v0.10.0 -s bash "${files[@]}"
           echo "shellcheck: ok"
 
-      # The migration tool's unit tests cover what moves: declared services,
-      # the restore plans, vault references and the streaming pack paths.
-      # Docker is faked at the module boundary, so no daemon is needed here.
-      - name: migrate-stack tests
+      # The whole scripts/tests suite: the migration tool's cases (declared
+      # services, restore plans, vault references, pack paths — docker faked at
+      # the module boundary) and the group-compose generator's own cases, so a
+      # broken group-compose path fails this job.
+      - name: scripts/tests suite
         run: python3 -m unittest discover -s scripts/tests -t scripts/tests -v
 
       # One gateway serves the estate, and its own port is not a routable target:
