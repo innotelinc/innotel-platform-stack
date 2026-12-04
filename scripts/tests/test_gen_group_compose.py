@@ -237,6 +237,60 @@ class RootTests(unittest.TestCase):
             self.assertTrue(any("does not exist" in w for w in warnings), warnings)
 
 
+class ExtrasPathTests(unittest.TestCase):
+    """A path in the extras is judged where the group compose deploys.
+
+    The extras are hand-written, and every relative path in them is relative to
+    the generated file's own directory — in the estate that is
+    `<estate>/ips/groups/`. Judged against this checkout instead, a correct path
+    warned whenever the member repos were fetched elsewhere, which is what the
+    checks always do: every regeneration of 5-dev warned about oasis-mail.
+    """
+
+    def _extras_warnings(self, context, root, extras_dir):
+        """The generator's oasis-mail warnings for one extras path."""
+        saved = gen.SOURCES, gen.EXTRAS_DIR
+        (extras_dir / "9-test.yml").write_text(
+            "services:\n  oasis-mail:\n    build:\n"
+            f"      context: {context}\n")
+        gen.SOURCES = {"9-test": {"widget": ["docker-compose.yml"]}}
+        gen.EXTRAS_DIR = extras_dir
+        try:
+            _, warnings, _ = gen.generate("9-test", root)
+        finally:
+            gen.SOURCES, gen.EXTRAS_DIR = saved
+        return [w for w in warnings if "oasis-mail" in w]
+
+    def test_a_path_resolving_at_the_estate_root_does_not_warn(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                tempfile.TemporaryDirectory() as extras_tmp:
+            root = Path(tmp)
+            repo = root / "9-test" / "widget"
+            repo.mkdir(parents=True)
+            (repo / "docker-compose.yml").write_text(
+                "services:\n  widget:\n    image: widget:1\n")
+
+            warnings = self._extras_warnings(
+                "../../9-test/widget", root, Path(extras_tmp))
+            self.assertEqual(warnings, [],
+                             f"a path that resolves at the estate root "
+                             f"warned: {warnings}")
+
+    def test_a_path_missing_the_estate_root_still_warns(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                tempfile.TemporaryDirectory() as extras_tmp:
+            root = Path(tmp)
+            repo = root / "9-test" / "widget"
+            repo.mkdir(parents=True)
+            (repo / "docker-compose.yml").write_text(
+                "services:\n  widget:\n    image: widget:1\n")
+
+            warnings = self._extras_warnings(
+                "../../9-test/absent", root, Path(extras_tmp))
+            self.assertEqual(len(warnings), 1, warnings)
+            self.assertIn("does not resolve under", warnings[0])
+
+
 class ConfigTests(unittest.TestCase):
     """The tables that say what a group deploys, and the guard on stale ones."""
 
