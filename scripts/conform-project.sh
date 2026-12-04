@@ -2073,8 +2073,9 @@ audit() {
     _guard_ref="$(mktemp -d)"
     mkdir -p "$_guard_ref/.githooks"
     write_guard_lib "$_guard_ref"
-    check_eq "$(cksum <"$dir/.githooks/guard-lib")" "$(cksum <"$_guard_ref/.githooks/guard-lib")" \
-      "guard-lib is current (byte-identical to the policy this script writes)"
+    _guard_ok=0
+    if cmp -s "$dir/.githooks/guard-lib" "$_guard_ref/.githooks/guard-lib"; then _guard_ok=1; fi
+    check_eq "$_guard_ok" 1 "guard-lib is current (byte-identical to the policy this script writes)"
     rm -rf "$_guard_ref"
 
     # Carrying the policy is not the same as it working: prove it on the input
@@ -2083,6 +2084,35 @@ audit() {
       check "guard judges a 300 KB input (a foreign trailer cannot hide in one)" true
     else
       check "guard judges a 300 KB input (a foreign trailer cannot hide in one)" false
+    fi
+
+    # Carrying the identity rule is not the same as calling it. The content
+    # rules cannot see a commit's author or committer address, so a copy that
+    # no hook calls is dead code: a client whose user.email holds a typo
+    # (dhunter@inotel.us) then stamps every commit it makes and passes every
+    # other check. Either local hook counts — pre-commit runs before
+    # commit-msg, and the scaffold writes the gate into one of them — and the
+    # workflow has to call it too, because a push from a client whose hooks
+    # were never installed bypasses the local gate entirely. Only judged when
+    # the copy is current: a stale copy fails the row above, and its wiring
+    # is a question for after that is fixed.
+    if [ "$_guard_ok" = 1 ]; then
+      _wired=""
+      for _hook in commit-msg pre-commit; do
+        if [ -f "$dir/.githooks/$_hook" ] \
+           && grep -q 'guard_identity_emails' "$dir/.githooks/$_hook" \
+           && grep -q 'guard_check_identities' "$dir/.githooks/$_hook"; then
+          _wired="$_hook"
+        fi
+      done
+      check_eq "${_wired:+wired}" wired \
+        "guard identity rule runs before a commit (${_wired:-no hook calls it})"
+      if [ -f "$dir/.github/workflows/attribution-guard.yml" ]; then
+        _c=$(grep -c 'guard_check_identities' "$dir/.github/workflows/attribution-guard.yml" || true)
+        check_gt0 "$_c" "guard identity rule checks pushed commits in CI"
+      else
+        check "guard identity rule checks pushed commits in CI" true
+      fi
     fi
   fi
 
