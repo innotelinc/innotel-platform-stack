@@ -1312,7 +1312,7 @@ services:
       # name when empty.
       SMTP_HELLO: ${SMTP_HELLO:-innotel.us}
       # The name the relay's certificate is verified against. Set it when the
-      # relay is dialled by an address its certificate does not name; that keeps
+      # relay is dialed by an address its certificate does not name; that keeps
       # verification on instead of reaching for the switch below.
       SMTP_TLS_SERVERNAME: ${SMTP_TLS_SERVERNAME:-}
       # `true` keeps STARTTLS but skips verifying the relay's certificate; set
