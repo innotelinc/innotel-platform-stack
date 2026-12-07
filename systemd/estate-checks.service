@@ -530,6 +530,19 @@ ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add 
 # own script happens to exist.
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-timer-subject.py --prom ${TEXTFILE_DIR}/estate-check-timer-subject.prom
 
+# And whether the gateway can still authenticate the providers it offers (2026-12-07).
+# Both Antigravity refresh tokens were rejected by Google on 2026-12-05 and again on
+# 2026-12-07 (`invalid_grant`, `unrecoverable_refresh_error`) and nothing in the estate
+# said so: the SSO door answered, `sso_ping` passed, and `agy/*` failed only for the
+# caller that used it. That state lives in the gateway's own `provider_connections`
+# table, which no check read. This one reads it read-only through the container — no
+# dashboard login and no credential of its own — and separates two facts: an expired
+# connection *in the pool* is a failure, because the router may select it; one already
+# taken out is a warning, visible without paging. `omniroute-selfheal`'s quarantine
+# metric covers only its own quarantines, so a connection a person disabled had no
+# witness until this line.
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-gateway-providers.py --prom ${TEXTFILE_DIR}/estate-check-gateway-providers.prom
+
 # The one line that runs the queue. Everything above it only described work; this is
 # the run, and it is the last `ExecStart=` so systemd has the whole list before it
 # starts. It carries the same `-` as the checks: a check that is unhappy today must not
