@@ -1,0 +1,14 @@
+[Unit]
+Description=Probe mint.innotel.tech every 60 seconds from i3
+
+[Timer]
+# Three failures at 60 s apart page after three minutes; a healthy mint costs
+# one TLS handshake and a health read. Slower than the edge probe on purpose:
+# this watches one app's door, not the estate's front.
+OnBootSec=45s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=mint-probe.service
+
+[Install]
+WantedBy=timers.target

@@ -1,10 +1,11 @@
 [Unit]
-Description=Probe proxy.innotel.us from coolify and push the verdict to Alertmanager
+Description=Probe proxy.innotel.us from i3 and push the verdict to Alertmanager
 Documentation=https://github.com/innotelinc/innotel-platform-stack/blob/main/docs/container-placement.md
 After=network-online.target
 
 [Service]
 Type=oneshot
+Environment=EDGE_PROBE_PROBER=i3
 ExecStart=/usr/local/sbin/edge-probe.py
 # The probe itself times out at 10 s; the push gets 10 more. Anything beyond
 # this is a hung process, not a slow edge.

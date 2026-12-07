@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Probe the public edge from `coolify` and push the verdict to Alertmanager.
+"""Probe the public edge from `i3` and push the verdict to Alertmanager.
 
 `proxy` (192.168.1.71) runs Prometheus, node-exporter and Grafana inside the
 same 8 GiB cgroup as the edge, so when that cgroup stalls it takes the
@@ -7,12 +7,17 @@ monitoring with it: on 2026-11-30 Prometheus evaluated nothing for eight minutes
 and zero alerts were firing while the edge was dead. No rule on that box can
 report a box that is not running the rule.
 
-This runs on `coolify` (192.168.1.85), an ordinary estate host with no stake in
-the edge, and pushes straight to the estate's Alertmanager at 192.168.1.44 —
+This runs on `i3` (192.168.1.53), an ordinary estate host with no stake in the
+edge, and pushes straight to the estate's Alertmanager at 192.168.1.44 —
 the same delivery path every Prometheus alert uses, reached without Prometheus.
 
 It is deliberately not a metric: there is no Prometheus on this host to scrape
 it, and a metric nobody scrapes is the gap this closes.
+
+The same script also runs the mint door probe (`mint-probe.timer`) with
+`--expect-ok-json`, which requires the app's own `/api/health` contract rather
+than just a non-5xx status: a door pointing at the wrong origin can answer 200
+with an error page.
 
 Exit code is 0 whenever the probe ran and the push succeeded (healthy or not);
 non-zero means the probe itself could not be carried out.
@@ -38,8 +43,20 @@ DEFAULT_URL = "https://proxy.innotel.us/"
 ALERTMANAGER = os.environ.get("ALERTMANAGER_URL", "http://192.168.1.44:9093/api/v2/alerts")
 STATE_FILE = os.environ.get("EDGE_PROBE_STATE", "/var/lib/edge-probe/state.json")
 LOG_FILE = os.environ.get("EDGE_PROBE_LOG", "/var/log/edge-probe.log")
-PROBER = os.environ.get("EDGE_PROBE_PROBER", "coolify")
-ALERT_NAME = "EdgeUnreachable"
+PROBER = os.environ.get("EDGE_PROBE_PROBER", "i3")
+ALERT_NAME = os.environ.get("EDGE_PROBE_ALERT", "EdgeUnreachable")
+TAG = os.environ.get("EDGE_PROBE_TAG", "edge-probe")
+# One script runs more than one door; the note says what a failure means for
+# the target this instance watches.
+NOTE = os.environ.get(
+    "EDGE_PROBE_NOTE",
+    "This probe is out-of-band on purpose: the Prometheus that would normally "
+    "alert lives in the same 8 GiB cgroup as the edge and freezes with it "
+    "(2026-11-30: twelve minutes of silence while ICMP still answered). A "
+    "failing edge from a healthy host is the container, not the network — "
+    "check load, blocked processes and the memory cgroup on the edge before "
+    "restarting anything.",
+)
 # While the probe keeps failing the alert is re-sent with a fresh end, so a
 # prober that dies mid-incident leaves a firing alert that expires on its own
 # rather than one that never resolves.
@@ -47,7 +64,7 @@ FIRE_WINDOW = datetime.timedelta(minutes=15)
 
 
 def log(message):
-    line = "%s edge-probe: %s" % (time.strftime("%Y-%m-%dT%H:%M:%S%z"), message)
+    line = "%s %s: %s" % (time.strftime("%Y-%m-%dT%H:%M:%S%z"), TAG, message)
     print(line, file=sys.stderr)
     try:
         if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > 262144:
@@ -61,7 +78,7 @@ def log(message):
         pass
 
 
-def probe(url, timeout):
+def probe(url, timeout, expect_ok_json=False):
     """GET the URL without following redirects. Returns (ok, detail)."""
     parts = urllib.parse.urlsplit(url)
     host = parts.hostname
@@ -80,9 +97,21 @@ def probe(url, timeout):
             conn = http.client.HTTPConnection(host, port, timeout=timeout)
         conn.request("GET", path, headers={"User-Agent": "innotel-edge-probe/1", "Cache-Control": "no-store"})
         response = conn.getresponse()
-        response.read(2048)
+        body = response.read(65536)
         elapsed = (time.monotonic() - started) * 1000
         status = response.status
+        if expect_ok_json:
+            # The app's health contract, not just "something answered": a door
+            # pointing at the wrong origin still returns a 200 error page.
+            try:
+                payload = json.loads(body.decode("utf-8", "replace"))
+                healthy = status == 200 and payload.get("ok") is True
+            except ValueError:
+                healthy = False
+            detail = "HTTP %d in %.0f ms" % (status, elapsed)
+            if not healthy:
+                detail += ' (body is not {"ok":true})'
+            return healthy, detail
         # The edge fronts an SSO gate, so 302 is the healthy answer. Only a 5xx,
         # or a connection that never produced a status, is a failure.
         ok = status < 500
@@ -135,14 +164,8 @@ def alert_payload(url, detail, state, firing, threshold):
     annotations = {
         "summary": "The edge at %s does not answer from %s" % (labels["instance"], PROBER),
         "description": (
-            "%s consecutive probes of %s from %s have failed; the last said: %s. "
-            "This probe is out-of-band on purpose: the Prometheus that would "
-            "normally alert lives in the same 8 GiB cgroup as the edge and freezes "
-            "with it (2026-11-30: twelve minutes of silence while ICMP still "
-            "answered). A failing edge from a healthy host is the container, not "
-            "the network — check load, blocked processes and the memory cgroup on "
-            "the edge before restarting anything."
-            % (state["fails"], url, PROBER, detail)
+            "%s consecutive probes of %s from %s have failed; the last said: %s. %s"
+            % (state["fails"], url, PROBER, detail, NOTE)
         ),
     }
     if firing:
@@ -186,10 +209,15 @@ def main():
     parser.add_argument("--timeout", type=float, default=10.0)
     parser.add_argument("--fail-threshold", type=int, default=3)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--expect-ok-json",
+        action="store_true",
+        help="require HTTP 200 with a JSON body whose \"ok\" is true (app health contract)",
+    )
     args = parser.parse_args()
 
     state = load_state()
-    ok, detail = probe(args.url, args.timeout)
+    ok, detail = probe(args.url, args.timeout, args.expect_ok_json)
 
     if ok:
         if state["firing"]:

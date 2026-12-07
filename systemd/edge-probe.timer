@@ -1,5 +1,5 @@
 [Unit]
-Description=Probe the public edge every 30 seconds from coolify
+Description=Probe the public edge every 30 seconds from i3
 
 [Timer]
 # Three failures at 30 s apart page after 90 s, which is inside the twelve
