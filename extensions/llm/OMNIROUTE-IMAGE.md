@@ -8,8 +8,10 @@ release is a tag we control and can roll back.
 - Release tag:    `v3.8.51`  (commit `c1e30b76`)
 - Built by:       `.github/workflows/publish-image.yml` on the mirror (GitHub Actions)
 - Published as:   `ghcr.io/innotelinc/omniroute:3.8.51` and `:latest`
-- Deployed now:   `ghcr.io/innotelinc/omniroute:3.8.55` (read off the running
-  container after the 2026-12-07 upgrade).
+- Deployed now:   `ghcr.io/cheaper-inference/omniroute:3.8.55` (2026-12-07). The
+  mirror has no `v3.8.55` tag — its `main` has diverged from upstream, so a tag
+  import would move 4.1 GB of history — and Docker Hub answers the vendor tag
+  with 429, so this release runs the vendor's GHCR build at the same target.
 - Rollback target: `innotel/omniroute:3.8.51` on Docker Hub
   (digest `sha256:f95f0f7e099c907fe8a88824c2a773e89c49b06e86282e7f3f284db4154df977`) —
   the last image built by hand on `.31`. It stays pullable and is what to fall
