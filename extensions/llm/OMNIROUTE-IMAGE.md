@@ -96,6 +96,11 @@ as `innotelinc/cerulean`'s `release.yml`. The gateway host already holds a
 `\${OMNIROUTE_IMAGE:-diegosouzapw/omniroute:latest}`. A cold boot of 3.8.55 read
 the 481 MB SQLite store for ~190 s before answering (2026-12-06), so the compose
 healthcheck's `start_period` is 300 s; leave it that wide on a cold recreate.
+`start_period` only stops the failing probes counting, it does not extend the
+wait: under host-wide I/O pressure (io wait ~58%, `dm-0` at 100%) the same cold
+boot took ~11 minutes on 2026-12-07, the probe reported `unhealthy` from 5 minutes
+until it finished, and the container recovered without a restart. Expect that
+when i4's disk is saturated, and do not recreate into a busy backup window.
 
 Set it, then recreate **only**
 the `omniroute` service — the `omniroute-data` volume (and every secret) is untouched,
