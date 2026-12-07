@@ -1,0 +1,14 @@
+[Unit]
+Description=Read the Signara alerts and heal the ones a rule covers, every fifteen minutes
+# Offset from `estate-checks.timer`, which runs at :00 and :30 past the quarter:
+# the healer reads the textfiles that run publishes, so it must not race it.
+Documentation=file:///opt/innotel/docs/estate-autoheal.md
+
+[Timer]
+OnBootSec=8min
+OnUnitActiveSec=900
+AccuracySec=30s
+Unit=estate-autoheal.service
+
+[Install]
+WantedBy=timers.target

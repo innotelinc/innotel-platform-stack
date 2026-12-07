@@ -1,0 +1,95 @@
+{
+  "_comment": [
+    "The remedies estate-autoheal.py is allowed to apply, and nothing else.",
+    "Each rule: when (labels to match, empty list = any) + action (one of kinds:",
+    "run-check, systemctl, docker-restart, probe, none). A `{check}` placeholder is",
+    "filled from the alert's check label, resolved through check_aliases.",
+    "limits is the allowlist itself: a unit, container or probe prefix that is not",
+    "listed here is refused by the script before it can reach a shell."
+  ],
+  "version": 1,
+  "limits": {
+    "max_actions_per_run": 5,
+    "cooldown_minutes": 30,
+    "allowed_units": [
+      "estate-checks.service",
+      "estate-checks.timer"
+    ],
+    "allowed_containers": [
+      "gateway-sso",
+      "omniroute",
+      "gateway-sso-sessions"
+    ],
+    "allowed_probe_prefixes": [
+      "https://gateway.innotel.us/",
+      "https://gateway.telno.services/",
+      "https://auth.innotel.us/",
+      "https://system.console.telno.services/"
+    ]
+  },
+  "check_aliases": {
+    "container_address": "container_addresses",
+    "estate_inventory": "estate_inventory",
+    "installed_checks": "installed_checks",
+    "scan_share": "scan_share",
+    "host_zombies": "host_zombies",
+    "group_compose_freshness": "group_compose_freshness",
+    "edge_vhost_targets": "edge_vhost_targets",
+    "edge_vhost_pins": "edge_vhost_pins",
+    "sso_redirects": "sso_redirects",
+    "sso_callback": "sso_callback",
+    "sso_ping": "sso_ping",
+    "unit_drift": "unit_drift",
+    "pbx_sso": "pbx_sso",
+    "pbx_moh": "pbx_moh",
+    "console_ami": "console_ami",
+    "mail_identities": "mail_identities"
+  },
+  "rules": [
+    {
+      "id": "watchdog-restart",
+      "why": "A stale or missing check is the watcher failing, not the estate; one suite run republishes every textfile.",
+      "when": {
+        "alertname": [
+          "EstateCheckStale",
+          "EstateCheckNotRunning",
+          "EstateCheckCouldNotRun"
+        ]
+      },
+      "action": { "kind": "systemctl", "unit": "estate-checks.service", "op": "start" }
+    },
+    {
+      "id": "watchdog-timer",
+      "why": "A stale check whose timer is absent needs the timer, not another run.",
+      "when": { "alertname": ["EstateCheckNotRunning"] },
+      "action": { "kind": "systemctl", "unit": "estate-checks.timer", "op": "start" }
+    },
+    {
+      "id": "read-the-finding",
+      "why": "The alert carries a count, not the name; the check itself names what broke.",
+      "when": {
+        "alertname": ["EstateCheckFailing", "EstateCheckNotPinned"]
+      },
+      "action": { "kind": "run-check", "check": "{check}" }
+    },
+    {
+      "id": "edge-login-needs-a-decision",
+      "why": "The probe's name now answers 301 to its SSO door, so 'answered 0' is the probe not following a redirect — a probe decision, not an estate break. Probing it a second time would only restate that; a person decides whether that door should be gated.",
+      "when": { "alertname": ["EdgeLoginProxyProbeFailing"] },
+      "action": { "kind": "none" }
+    },
+    {
+      "id": "needs-a-person",
+      "why": "A credential, a name decision or a mailbox identity cannot be repaired unattended.",
+      "when": {
+        "alertname": [
+          "EstateScanShareReaderUnproven",
+          "EstateDeliveryProbe20261206040041",
+          "AuthentikBackupFailed",
+          "AuthentikBackupStale"
+        ]
+      },
+      "action": { "kind": "none", "why": "needs an owner decision (credential or name), reported instead" }
+    }
+  ]
+}

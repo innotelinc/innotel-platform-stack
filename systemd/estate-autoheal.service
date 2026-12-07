@@ -1,0 +1,24 @@
+[Unit]
+Description=Turn a Signara alert back into the check that caused it, then into a bounded remedy
+# This runs beside `estate-checks.timer`, on the edge, because that is where the
+# checks are installed and where the Alertmanager is reachable: `192.168.1.44:9093`
+# answers the edge and nothing else. It runs with `--apply` (2026-12-06, owner's
+# decision after the dry run), so what bounds it is the rules file — not the
+# absence of the flag: only the five kinds in `docs/estate-autoheal.md`, only the
+# units, containers and probe prefixes in `limits`, five actions per run, thirty
+# minutes of cooldown per alert. Without `--apply` the same run is a dry run, which
+# is what to use when adding a rule.
+Documentation=file:///opt/innotel/docs/estate-autoheal.md
+After=network-online.target estate-checks.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# A remedy that fails must not take the timer's next run with it: the script
+# exits 1 when something is still broken, which is a verdict, not a unit failure.
+# (It goes here, not in [Unit] — systemd ignores it there as an unknown key,
+# which would leave `failed` meaning both "a break" and "a remedy could not run".)
+SuccessExitStatus=0 1
+ExecStart=/usr/bin/python3 /opt/innotel/estate-autoheal.py --apply --notify
+StandardOutput=append:/var/log/estate-autoheal.log
+StandardError=append:/var/log/estate-autoheal.log
