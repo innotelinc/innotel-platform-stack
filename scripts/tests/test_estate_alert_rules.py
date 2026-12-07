@@ -172,6 +172,11 @@ CHECK_SCRIPTS = [
     # that goes red and green every few runs costs the same attention as an
     # outage and looks like neither.
     "check-estate-flaps",
+    # And whether the gateway can still authenticate the providers it offers
+    # (2026-12-07): both Antigravity refresh tokens were rejected by Google and
+    # nothing read `provider_connections`, so a dead credential was invisible
+    # until a route failed. It arrived with a branch.
+    "check-gateway-providers",
     # Who answers a name (2026-11-20): the catalog was served from a container over plain
     # HTTP while the stack itself was healthy, so every check above reported the estate
     # fine and the page still failed. A series that stopped arriving would leave the one

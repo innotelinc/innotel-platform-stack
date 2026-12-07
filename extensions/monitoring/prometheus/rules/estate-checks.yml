@@ -235,6 +235,12 @@ groups:
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="oidc_redirect_agreement"}), "check", "oidc_redirect_agreement", "check", ".*")
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="smtp_credentials"}), "check", "smtp_credentials", "check", ".*")
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="vaultwarden_config_drift"}), "check", "vaultwarden_config_drift", "check", ".*")
+          # Whether the gateway can still authenticate the providers it offers
+          # (2026-12-07). Both Antigravity refresh tokens were rejected by Google and
+          # nothing read the gateway's own `provider_connections`: the SSO door
+          # answered and `sso_ping` passed while `agy/*` failed only for the caller that
+          # used it. A textfile that stopped arriving would put that blind spot back.
+          or label_replace(absent(innotel_estate_check_last_run_timestamp{check="gateway_providers"}), "check", "gateway_providers", "check", ".*")
           # No branch for `sso_login` or `npm_auth_headers` (removed 2026-11-25): both
           # named checks that do not exist. `/usr/local/sbin/npm-auth-headers.sh` rewrites
           # vhost files on its own timer but publishes no verdict, and nothing has

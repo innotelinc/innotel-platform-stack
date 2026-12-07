@@ -144,6 +144,9 @@ class DashboardCase(unittest.TestCase):
         # `check-pbx-webrtc` is the 51st, the same day: the WSS path a browser softphone
         # takes, added to the unit in the commit that followed the desk-phone check —
         # and the threshold was left at 49 through both, the drift this test caught.
+        # `check-gateway-providers` is the 52nd (2026-12-07): both Antigravity refresh
+        # tokens were rejected by Google and nothing in the estate read the gateway's
+        # provider state, so a dead credential was invisible until a route failed.
         unit = UNIT.read_text(encoding="utf-8")
         checks = set(re.findall(r"/opt/innotel/estate-checks/(check-[a-z0-9-]+)\.py", unit))
         self.assertTrue(checks, "the unit must run the checks")
