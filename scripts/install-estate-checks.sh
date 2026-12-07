@@ -96,7 +96,26 @@ COMPANION_SCRIPTS=(
   ensure-pbx-moh.py
   drill-pbx-breakglass.py
 )
-ALL_UNITS=("${UNIT_FILES[@]}" "${COMPANION_UNITS[@]}")
+# The healer is the one job whose files do not live in `$dest`: its unit names
+# `/opt/innotel/estate-autoheal.py`, `/etc/innotel/estate-autoheal-rules.json` and
+# `/opt/innotel/docs/estate-autoheal.md`. A rebuild that reinstalls the unit but leaves the
+# script behind runs yesterday's remedies, which is the same mismatch as a missing check and
+# invisible in exactly the same way. Destinations are overridable so the tests — and anyone
+# staging a copy — do not write into the live tree.
+HEALER_UNITS=(
+  estate-autoheal.service
+  estate-autoheal.timer
+)
+HEALER_SCRIPT_DEST=${HEALER_SCRIPT_DEST:-/opt/innotel/estate-autoheal.py}
+HEALER_RULES_DEST=${HEALER_RULES_DEST:-/etc/innotel/estate-autoheal-rules.json}
+HEALER_DOC_DEST=${HEALER_DOC_DEST:-/opt/innotel/docs/estate-autoheal.md}
+# `<path in the repository>|<destination>|<mode>`, in the order the doc installs them.
+HEALER_FILES=(
+  "scripts/estate-autoheal.py|$HEALER_SCRIPT_DEST|0755"
+  "scripts/estate-autoheal-rules.json|$HEALER_RULES_DEST|0644"
+  "docs/estate-autoheal.md|$HEALER_DOC_DEST|0644"
+)
+ALL_UNITS=("${UNIT_FILES[@]}" "${COMPANION_UNITS[@]}" "${HEALER_UNITS[@]}")
 
 die() { printf 'install-estate-checks: %s\n' "$*" >&2; exit 2; }
 
@@ -221,6 +240,18 @@ if [ "$verify" -eq 1 ]; then
     fi
     check_drift_at "systemd/$name" "$unit_dest/$name"
   done
+  # The healer's files are outside `$dest`, so the loop above cannot see them: its unit
+  # would verify clean while `/opt/innotel/estate-autoheal.py` was yesterday's copy.
+  for entry in "${HEALER_FILES[@]}"; do
+    IFS='|' read -r repo_path target _mode <<<"$entry"
+    name=${repo_path##*/}
+    if [ ! -f "$target" ]; then
+      printf 'MISSING  %-38s the unit names it, %s does not have it\n' "$name" "$target" >&2
+      verify_missing=1
+      continue
+    fi
+    check_drift_at "$repo_path" "$target"
+  done
   printf '\nverified %s against %s\n' "$dest" "${ref:-nothing (not a checkout)}"
   [ "$verify_missing" -eq 0 ] || exit 1
   if [ "$drift" -ne 0 ]; then
@@ -264,6 +295,30 @@ while read -r name; do
   check_drift "$name" "$dest/$name"
   installed=$((installed + 1))
 done < <(all_files)
+
+# The healer's three files, at the paths its unit names rather than under `$dest`. The
+# directories are made first because `install` will not create them, and a fresh host is
+# exactly where that would otherwise fail after the checks have already landed.
+for entry in "${HEALER_FILES[@]}"; do
+  IFS='|' read -r repo_path target mode <<<"$entry"
+  name=${repo_path##*/}
+  source_file="$root/$repo_path"
+  if [ ! -f "$source_file" ]; then
+    printf 'MISSING  %-38s the unit names it, the checkout does not have it\n' "$name" >&2
+    short=1
+    continue
+  fi
+  mkdir -p "$(dirname -- "$target")" || die "could not create $(dirname -- "$target")"
+  install -m "$mode" "$source_file" "$target"
+  # Same proof as the checks: `install` returning 0 is not that the copy is whole.
+  if [ ! -s "$target" ] || ! cmp -s "$source_file" "$target"; then
+    printf 'FAIL     %-38s did not land as %s\n' "$name" "$target" >&2
+    short=1
+    continue
+  fi
+  printf 'ok       %-38s %s\n' "$name" "$target"
+  check_drift_at "$repo_path" "$target"
+done
 
 # The unit half of the guard, before anything is written over /etc: a checkout on a branch
 # has a unit that differs from main's, and installing that is how the two lists came apart.
@@ -346,6 +401,7 @@ cat <<EOF
 next, from docs/unit-apply-checklist.md:
   systemctl enable --now estate-checks.timer   # if it is not enabled yet
   systemctl enable --now console-ami-pin.timer pbx-moh-config.timer pbx-breakglass-drill.timer
+  systemctl enable --now estate-autoheal.timer   # if it is not enabled yet
   systemctl start estate-checks.service
   systemctl show -p Result -p ExecMainStatus estate-checks.service
 EOF

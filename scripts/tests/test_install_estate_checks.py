@@ -150,14 +150,22 @@ class DriftGuard(unittest.TestCase):
         # The unit goes somewhere that is not /etc during a test: installing it into the live
         # directory would make the suite rewrite the host's own job.
         self.unit_dest = Path(self.dir.name) / "systemd"
+        # The healer's files have their own destinations (`/opt/innotel`, `/etc/innotel`), so
+        # the suite has to redirect those too or a test run would overwrite the live healer.
+        self.healer = Path(self.dir.name) / "healer"
 
     def tearDown(self):
         self.dir.cleanup()
 
+    def installer_env(self) -> dict[str, str]:
+        return dict(os.environ, DEST=str(self.dest), UNIT_DEST=str(self.unit_dest),
+                    HEALER_SCRIPT_DEST=str(self.healer / "estate-autoheal.py"),
+                    HEALER_RULES_DEST=str(self.healer / "etc" / "estate-autoheal-rules.json"),
+                    HEALER_DOC_DEST=str(self.healer / "docs" / "estate-autoheal.md"))
+
     def run_installer(self, *args: str) -> "subprocess.CompletedProcess[str]":
-        env = dict(os.environ, DEST=str(self.dest), UNIT_DEST=str(self.unit_dest))
         return subprocess.run(["bash", str(INSTALLER), *args], capture_output=True,
-                              text=True, check=False, env=env)
+                              text=True, check=False, env=self.installer_env())
 
     def install(self) -> None:
         done = self.run_installer("--ref", "HEAD")
@@ -242,6 +250,32 @@ class DriftGuard(unittest.TestCase):
                      "drill-pbx-breakglass.py"):
             self.assertTrue((self.dest / name).is_file(), f"{name} was not installed")
 
+    def test_the_healer_travels_with_its_units(self):
+        # The healer's unit names three paths outside the checks directory. Installing the
+        # unit without them runs yesterday's script and rules, which is the same drift as a
+        # stale check — only harder to see, because there is no 203/EXEC to notice.
+        self.install()
+        for name in ("estate-autoheal.service", "estate-autoheal.timer"):
+            installed = self.unit_dest / name
+            self.assertTrue(installed.is_file(), f"{name} was not installed")
+            self.assertEqual(installed.read_bytes(), (ROOT / "systemd" / name).read_bytes(), name)
+        script = self.healer / "estate-autoheal.py"
+        self.assertEqual(script.read_bytes(), (SCRIPTS / "estate-autoheal.py").read_bytes())
+        self.assertEqual(stat.S_IMODE(script.stat().st_mode), 0o755)
+        self.assertEqual((self.healer / "etc" / "estate-autoheal-rules.json").read_bytes(),
+                         (SCRIPTS / "estate-autoheal-rules.json").read_bytes())
+        self.assertEqual((self.healer / "docs" / "estate-autoheal.md").read_bytes(),
+                         (ROOT / "docs" / "estate-autoheal.md").read_bytes())
+
+    def test_a_healer_file_that_changed_after_the_install_is_named(self):
+        self.install()
+        target = self.healer / "estate-autoheal.py"
+        target.write_text(target.read_text(encoding="utf-8") + "\n# hand edit\n", encoding="utf-8")
+        done = self.run_installer("--verify", "--ref", "HEAD")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("DRIFT", done.stderr)
+        self.assertIn("estate-autoheal.py", done.stderr)
+
     def test_a_companion_unit_that_changed_after_the_install_is_named(self):
         self.install()
         target = self.unit_dest / "console-ami-pin.timer"
@@ -293,8 +327,7 @@ class DriftGuard(unittest.TestCase):
         (fake / "systemctl").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> {marker}\n",
                                           encoding="utf-8")
         (fake / "systemctl").chmod(0o755)
-        env = dict(os.environ, DEST=str(self.dest), UNIT_DEST=str(self.unit_dest),
-                   PATH=f"{fake}:{os.environ['PATH']}")
+        env = dict(self.installer_env(), PATH=f"{fake}:{os.environ['PATH']}")
         done = subprocess.run(["bash", str(INSTALLER), "--ref", "HEAD"], capture_output=True,
                               text=True, check=False, env=env)
         self.assertEqual(done.returncode, 0, done.stderr)

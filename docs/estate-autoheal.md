@@ -81,6 +81,10 @@ rules file as the only thing that bounds it.
     systemctl daemon-reload
     systemctl enable --now estate-autoheal.timer
 
+`scripts/install-estate-checks.sh` also lands these three files at the paths the unit
+names (and both units), so a rebuild reinstalls the healer with the checks it reads;
+`--verify` holds them to the revision like every other installed file.
+
 Then read what it would have done before letting it act:
 
     journalctl -u estate-autoheal.service -n 40 --no-pager
