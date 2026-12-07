@@ -79,6 +79,26 @@ Serials (`memguard`, `stalwart-oidc-proxy`, `stalwart-oidc-redirect`, `wifi-powe
 not scheduled checks: `memguard` is restart-managed, and the other three are enable-time or
 long-running units whose state is their own running state.
 
+## The two out-of-band door probes
+
+`estate-checks` runs on the edge, so it cannot report an edge that has stopped
+answering. Both probes below run on `i3` and push straight to Alertmanager, on the
+same delivery path a Prometheus alert takes.
+
+| probe | target | cadence | alert | a failure means |
+|---|---|---|---|---|
+| `edge-probe.timer` | `https://proxy.innotel.us/` (302 is healthy) | 30 s, pages on the third | `EdgeUnreachable` | the edge container, not the LAN: read load, blocked processes and the memory cgroup on `proxy` before restarting anything |
+| `mint-probe.timer` | `https://mint.innotel.tech/api/health` | 60 s, pages on the third | `MintDoorUnreachable` | NPM host 325 or the `mintmark-web` origin at `192.168.1.113:8930`; the probe requires the app's own `{"ok":true}`, so a 200 from the wrong origin still fails |
+
+They are deliberately outside Prometheus: the Prometheus that would normally alert
+lives in the edge's own cgroup and freezes with it (2026-11-30: twelve minutes of
+silence while ICMP still answered). The alert names the prober, so a probe failing
+only from `i3` says the fault is there, not at the door.
+
+First response when one fires: `systemctl status edge-probe.timer mint-probe.timer`
+and `journalctl -u edge-probe.service -n 50` on `i3`. For mint, also open NPM host
+325 and confirm the forward is still `http 192.168.1.113:8930`.
+
 ## What was proven, and how
 
 | claim | evidence |
