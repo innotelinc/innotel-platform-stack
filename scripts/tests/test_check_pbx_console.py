@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
-"""The console moved off the PBX host, and the check has two hosts to keep apart.
+"""The console merged into the telno platform, and the check followed it.
 
-`docker ps --filter publish=8082` was run on the PBX host, which stopped being where
-`asterisk-console` runs when the console moved to its own host on 2026-12-01 while the
-switch stayed behind. Rewriting that discovery is the whole point of `--console-host`, and
-getting it wrong is invisible: the check finds the console on the PBX host, the PBX host
-has no console, and it exits 2 saying the container is missing — which reads like a dead
-console rather than a wrong argument.
+Through 2026-12-01 the check watched a standalone `asterisk-console` container on
+`:8082` with an `ami-bridge` sidecar. On 2026-12-02 that console was merged into the
+telno platform, which runs `network_mode: host` on the telno host and holds the AMI
+session itself; `:8082` belongs to nothing and the two reconcilers that pinned the
+old console were retired the same day.
 
-These tests hold the two apart by recording the host each lookup is given:
+The rewrite discovers the platform by environment rather than by a published port
+(a host-networked container publishes nothing), separates it from the engine beside
+it by the credential it holds, reads the engine's own manager session table instead
+of logging in itself, and keeps the retirement closed. These tests pin each of
+those, because every one of them can silently pass by finding the wrong container:
 
-    --pbx           the AMI target the console logs in to
-    --console-host  where the console's container, its ADMIN_PASSWORD and its HTTP port
-                    actually are
-
-They also pin the adoption case: a console that names `ENGINE_CONTAINER` drives a running
-engine and has no `ami-bridge` sidecar, so a missing bridge is not a finding.
+    platform_container          the console, not the engine beside it
+    manager_sessions            the engine's table, not a login of our own
+    retired_port_publishers     :8082 stays closed
+    retired units               the reconcilers stay off
 """
 from __future__ import annotations
 
@@ -38,158 +39,193 @@ def load():
     return module
 
 
-SETTINGS = {"values": {"ami_host": "192.168.1.53", "ami_port": "5038",
-                       "ami_user": "telno", "ami_secret": "secret"}}
-CONNECTED = {"ami": {"connected": True, "lastError": None}}
+BASE_ENV = {"PORT": "8080", "AMI_HOST": "127.0.0.1", "AMI_PORT": "5038",
+            "AMI_USER": "telno", "ENGINE_CONTAINER": "telno-engine"}
 
 
-class HostCase(unittest.TestCase):
-    """Runs `main()` against stubs and records which host each step was given."""
+class PlatformCase(unittest.TestCase):
+    def setUp(self):
+        self.check = load()
+        original = self.check.running_containers
+        self.addCleanup(setattr, self.check, "running_containers", original)
+
+    def containers(self, rows):
+        self.check.running_containers = lambda host, key: rows
+
+    def test_the_console_is_the_one_holding_the_manager_secret(self):
+        # The engine beside it runs the same port and the same AMI_* by design.
+        self.containers([
+            ("telno-engine", "host", {"PORT": "8080", "AMI_HOST": "127.0.0.1"}),
+            ("telno", "host", dict(BASE_ENV, AMI_SECRET="secret")),
+        ])
+        name, env, host_net = self.check.platform_container("192.168.1.53", None)
+        self.assertEqual(name, "telno")
+        self.assertTrue(host_net)
+        self.assertEqual(env["AMI_USER"], "telno")
+
+    def test_a_single_platform_is_found_without_a_secret(self):
+        # The merged platform reads the manager secret from its data volume, so its
+        # environment may not carry it; a lone matching container is still the platform.
+        self.containers([("telno", "host", dict(BASE_ENV))])
+        name, _, _ = self.check.platform_container("192.168.1.53", None)
+        self.assertEqual(name, "telno")
+
+    def test_no_platform_is_unreadable_not_a_pass(self):
+        self.containers([("unrelated", "bridge", {"PORT": "3000"})])
+        with self.assertRaises(self.check.Unreadable):
+            self.check.platform_container("192.168.1.53", None)
+
+    def test_host_networking_is_reported(self):
+        # A bridge-networked container reads 127.0.0.1 as itself, not Asterisk.
+        self.containers([("telno", "bridge", dict(BASE_ENV))])
+        _, _, host_net = self.check.platform_container("192.168.1.53", None)
+        self.assertFalse(host_net)
+
+
+class RetiredPortCase(unittest.TestCase):
+    def setUp(self):
+        self.check = load()
+        original = self.check.run
+        self.addCleanup(setattr, self.check, "run", original)
+
+    def test_anything_publishing_the_retired_port_is_named(self):
+        self.check.run = lambda command, timeout=25: "old-console\n\n"
+        self.assertEqual(self.check.retired_port_publishers("192.168.1.53", None),
+                         ["old-console"])
+
+    def test_nothing_publishing_it_is_empty(self):
+        self.check.run = lambda command, timeout=25: "\n"
+        self.assertEqual(self.check.retired_port_publishers("192.168.1.53", None), [])
+
+
+class SessionsCase(unittest.TestCase):
+    def setUp(self):
+        self.check = load()
+        original = self.check.run
+        self.addCleanup(setattr, self.check, "run", original)
+
+    def test_the_engine_table_is_parsed_past_the_header(self):
+        self.check.run = lambda command, timeout=25: (
+            "Username         Address\n"
+            "telno            127.0.0.1:41000\n"
+            "2 users connected\n")
+        self.assertEqual(self.check.manager_sessions("192.168.1.53", "telno-engine", None),
+                         [("telno", "127.0.0.1:41000")])
+
+    def test_a_platform_that_names_no_engine_is_unreadable(self):
+        with self.assertRaises(self.check.Unreadable):
+            self.check.manager_sessions("192.168.1.53", "", None)
+
+
+class MainCase(unittest.TestCase):
+    """Runs `main()` against stubs and records what each step was given."""
 
     def setUp(self):
-        self.console = load()
-        self.calls: dict[str, list] = {"container": [], "api": [], "ami": [], "password": []}
-        self.container = "asterisk-console"
-        self.engine: str | None = None
+        self.check = load()
+        self.env = dict(BASE_ENV)
+        self.sessions: list[tuple[str, str]] = [("telno", "127.0.0.1:41000")]
+        self.banner = "Asterisk Call Manager/5.0.1"
+        self.status: int | None = 200
+        self.publishers: list[str] = []
+        self.platform_error: str | None = None
+        self.host_net = True
+        self.unit_enabled, self.unit_active = "disabled", "inactive"
+        self.session_calls: list[tuple[str, str]] = []
+        self.platform_calls: list[str] = []
 
-        def console_container(host, ssh_key):
-            self.calls["container"].append(host)
-            return self.container
+        self.unit = type("Unit", (), {})()
+        self.unit.enabled, self.unit.active = self.unit_enabled, self.unit_active
 
-        def engine_adopted(host, container, ssh_key):
-            self.calls.setdefault("adopted", []).append((host, container))
-            return self.engine
+        self._stub("platform_container", self._platform)
+        self._stub("retired_port_publishers", lambda host, key: self.publishers)
+        self._stub("manager_sessions", self._sessions)
+        self._stub("ami_banner", lambda host, port=5038: self.banner)
+        self._stub("http_status", lambda url, timeout=10: self.status)
+        self._stub("unit_state", lambda name: self.unit)
 
-        def admin_password(host, container, ssh_key):
-            self.calls["password"].append(host)
-            return "pw"
+    def _stub(self, name, replacement):
+        original = getattr(self.check, name)
+        self.addCleanup(setattr, self.check, name, original)
+        setattr(self.check, name, replacement)
 
-        def console_api(url, path, password, user="admin"):
-            self.calls["api"].append((url, path, user))
-            return SETTINGS if path == "/api/settings" else CONNECTED
+    def _platform(self, host, key):
+        self.platform_calls.append(host)
+        if self.platform_error:
+            raise self.check.Unreadable(self.platform_error)
+        return "telno", dict(self.env), self.host_net
 
-        def ami_login(host, port, user, secret, timeout=10):
-            self.calls["ami"].append((host, port, user))
-            return ""
-
-        self.bridge: str | None = None
-
-        def bridge_state(pbx, ssh_key):
-            self.calls.setdefault("bridge", []).append(pbx)
-            return self.bridge, None
-
-        def freepbx_container(pbx, ssh_key):
-            return "freepbx-abc123"
-
-        def stranded_bridge(pbx, bridge, freepbx, ssh_key):
-            return ""
-
-        for name, replacement in (("console_container", console_container),
-                                  ("engine_adopted", engine_adopted),
-                                  ("admin_password", admin_password),
-                                  ("console_api", console_api),
-                                  ("ami_login", ami_login),
-                                  ("bridge_state", bridge_state),
-                                  ("freepbx_container", freepbx_container),
-                                  ("stranded_bridge", stranded_bridge)):
-            self.addCleanup(setattr, self.console, name, getattr(self.console, name))
-            setattr(self.console, name, replacement)
+    def _sessions(self, host, engine, key):
+        self.session_calls.append((host, engine))
+        return self.sessions
 
     def run_check(self, *argv):
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()) as err:
-            code = self.console.main([*argv, "--pin-timer", ""])
+            code = self.check.main(list(argv))
         self.stdout, self.stderr = out.getvalue(), err.getvalue()
         return code
 
-    def test_the_console_is_found_on_the_console_host_not_the_pbx(self):
-        # The regression: discovery read the PBX host and never found the console.
-        self.engine = None
-        self.run_check("--pbx", "192.168.1.53", "--console-host", "192.168.1.71")
-        self.assertEqual(self.calls["container"], ["192.168.1.71"])
-        self.assertEqual(self.calls["password"], ["192.168.1.71"])
+    def test_a_live_link_passes(self):
+        self.assertEqual(self.run_check(), 0)
+        self.assertIn("PASS", self.stdout)
+        self.assertIn("console session", self.stdout)
+        self.assertIn("the console's AMI link is live", self.stdout)
 
-    def test_the_ami_login_still_goes_to_the_pbx(self):
-        # And the other half: the wire is the switch, which is what --pbx names now.
-        self.engine = None
-        self.bridge = "ami-bridge-1"
-        self.run_check("--pbx", "192.168.1.53", "--console-host", "192.168.1.71")
-        self.assertEqual(self.calls["ami"], [("192.168.1.53", 5038, "telno")])
-
-    def test_no_login_is_attempted_when_nothing_carries_the_wire(self):
-        # Neither a bridge nor an adopted engine: the run already fails on the bridge, and
-        # a login that cannot succeed must not be reported as credentials being refused.
-        self.engine = None
-        self.run_check("--pbx", "192.168.1.53", "--console-host", "192.168.1.71")
-        self.assertEqual(self.calls["ami"], [])
-        self.assertIn("ami-bridge", self.stdout)
-
-    def test_the_console_url_is_built_from_the_console_host(self):
-        # Reading /api/dashboard over the wrong host is the failure this argument caused:
-        # the console's HTTP port and its container are on the same host, the AMI target
-        # is not.
-        self.engine = None
-        self.run_check("--pbx", "192.168.1.53", "--console-host", "192.168.1.71")
-        urls = {url for url, _, _ in self.calls["api"]}
-        self.assertEqual(urls, {"http://192.168.1.71:8082"})
-
-    def test_the_console_host_defaults_to_the_pbx_when_it_is_not_given(self):
-        # The pre-2026-12-01 deployment, where both lived on one host, still works.
-        self.engine = None
-        self.bridge = "ami-bridge-1"
+    def test_the_console_host_defaults_to_the_pbx_host(self):
         self.run_check("--pbx", "192.168.1.53")
-        self.assertEqual(self.calls["container"], ["192.168.1.53"])
-        self.assertEqual(self.calls["ami"], [("192.168.1.53", 5038, "telno")])
+        self.assertEqual(self.platform_calls, ["192.168.1.53"])
 
-    def test_an_adopted_engine_passes_without_an_ami_bridge(self):
-        # No bridge exists for an adoption deployment, and demanding one reported drift on
-        # a console whose link was live — measured on i3 on 2026-12-01.
-        self.engine = "telno-engine"
-        self.assertEqual(self.run_check("--pbx", "192.168.1.53",
-                                        "--console-host", "192.168.1.71"), 0)
-        self.assertIn("adopted engine", self.stdout)
-        self.assertNotIn("ami-bridge", self.stdout)
-        self.assertEqual(self.calls["ami"], [("192.168.1.53", 5038, "telno")])
+    def test_the_console_host_is_used_when_the_platform_runs_elsewhere(self):
+        self.run_check("--pbx", "192.168.1.53", "--console-host", "192.168.1.71")
+        self.assertEqual(self.platform_calls, ["192.168.1.71"])
+        self.assertEqual(self.session_calls, [("192.168.1.71", "telno-engine")])
 
-    def test_an_unconnected_console_client_is_still_a_failure(self):
-        # The adoption case must not weaken the assertion the check exists for.
-        self.engine = "telno-engine"
-        self.console.console_api = lambda url, path, password, user="admin": (
-            SETTINGS if path == "/api/settings"
-            else {"ami": {"connected": False, "lastError": "Connection refused"}})
-        self.assertEqual(self.run_check("--pbx", "192.168.1.53",
-                                        "--console-host", "192.168.1.71"), 1)
+    def test_a_remote_ami_host_is_drift(self):
+        # A compose DNS name or a stale address reads like a connection merely down.
+        self.env["AMI_HOST"] = "freepbx"
+        self.assertEqual(self.run_check(), 1)
+        self.assertIn("AMI settings", self.stdout)
+        self.assertEqual(self.session_calls, [])
 
+    def test_a_bridge_networked_platform_is_drift(self):
+        self.host_net = False
+        self.assertEqual(self.run_check(), 1)
+        self.assertIn("not host-networked", self.stdout)
 
-class AdoptionCase(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.console = load()
+    def test_an_unreadable_platform_is_a_note_when_the_wire_and_door_answer(self):
+        # An unreachable ssh is its own alarm raised elsewhere; the wire still answers
+        # the question this check exists for.
+        self.platform_error = "ssh: connect to host 192.168.1.53 port 22: refused"
+        self.assertEqual(self.run_check(), 0)
+        self.assertIn("NOTE", self.stdout)
+        self.assertEqual(self.session_calls, [])
 
-    def test_the_engine_is_the_one_the_console_names(self):
-        original = self.console.run
-        self.addCleanup(setattr, self.console, "run", original)
-        self.console.run = lambda command, timeout=25: "PORT=8080\nENGINE_CONTAINER=telno-engine\n"
-        self.assertEqual(self.console.engine_adopted("192.168.1.71", "asterisk-console", None),
-                         "telno-engine")
+    def test_a_console_that_is_not_attached_is_a_failure(self):
+        # The assertion the check exists for: the page says simulated when no session
+        # belongs to the platform's manager user, whatever the wire answers.
+        self.sessions = [("someone-else", "192.168.1.99:9999")]
+        self.assertEqual(self.run_check(), 1)
+        self.assertIn("not connected", self.stdout)
 
-    def test_a_console_with_no_engine_adopts_nothing(self):
-        original = self.console.run
-        self.addCleanup(setattr, self.console, "run", original)
-        self.console.run = lambda command, timeout=25: "PORT=8080\nENGINE_CONTAINER=\n"
-        self.assertIsNone(self.console.engine_adopted("192.168.1.71", "asterisk-console", None))
+    def test_a_silent_wire_is_a_failure(self):
+        self.banner = "__unreachable__timed out"
+        self.assertEqual(self.run_check(), 1)
+        self.assertIn("AMI wire", self.stdout)
 
-    def test_an_unreadable_container_is_not_an_engine(self):
-        # A container that cannot be inspected is "owns its own switch", which falls back
-        # to the bridge assertions rather than inventing an adoption.
-        original = self.console.run
-        self.addCleanup(setattr, self.console, "run", original)
+    def test_a_revived_retired_port_is_a_failure(self):
+        self.publishers = ["old-console"]
+        self.assertEqual(self.run_check(), 1)
+        self.assertIn("retired :8082", self.stdout)
 
-        def refuse(command, timeout=25):
-            raise self.console.Unreadable("no such container")
+    def test_a_re_enabled_retired_reconciler_is_a_failure(self):
+        self.unit.enabled, self.unit.active = "enabled", "inactive"
+        self.assertEqual(self.run_check(), 1)
+        self.assertIn("retired units", self.stdout)
 
-        self.console.run = refuse
-        self.assertIsNone(self.console.engine_adopted("192.168.1.71", "asterisk-console", None))
+    def test_a_platform_health_failure_is_a_failure(self):
+        self.status = 503
+        self.assertEqual(self.run_check(), 1)
+        self.assertIn("platform health", self.stdout)
 
 
 if __name__ == "__main__":

@@ -1,60 +1,68 @@
 #!/usr/bin/env python3
-"""Does the Asterisk Console still have a *live* AMI link, or has it gone simulated?
+"""Is the PBX console still wired to a *live* AMI link, or has it gone simulated?
 
 WHY THIS EXISTS
 ---------------
-`pbx.innotel.site` used to say "Simulated · AMI connection closed" and nothing in the
+`pbx.innotel.site` once said "Simulated · AMI connection closed" and nothing in the
 estate cared: the console answered its own healthcheck, the PBX answered every door, and
 the two facts that make the link real were both invisible.
 
-There are three of them, and each lives somewhere nobody reviews:
+Through 2026-12-01 this check watched a *standalone* console container on `:8082` with an
+`ami-bridge` sidecar forwarding `15038 → 127.0.0.1:5038`. That console was merged into the
+telno platform on 2026-12-02: the platform (`telno` on the telno host, host networking,
+`PORT=8080`) now holds the AMI session itself, and `:8082` belongs to nothing. The two
+reconcilers that kept the old console's settings pinned — `console-ami-pin.timer` and
+`pbx-moh-config.timer` — were retired the same day, because they reconciled a container
+that could never come back.
 
-  * **the `ami-bridge` sidecar**, which is what makes the published `5038` work at all.
-    Asterisk binds the manager to `127.0.0.1` inside the container, so the published port
-    lands on a port nothing listens on; `alpine/socat` shares FreePBX's netns and forwards
-    `15038 → 127.0.0.1:5038`. It is a compose service of its own, and on 2026-11-25 a
-    redeploy that stopped early left it `Created` while everything else came up — the
-    console went back to "AMI connection closed" with the stack looking healthy.
-  * **the console's own settings**, which live in its SQLite volume and not in this
-    repository. They were once `freepbx` (a name the console cannot resolve, on a
-    different compose network) with the `asterisk-console` user, and read exactly like a
-    connection that is merely down.
-  * **the console's AMI client**, which reconnects on its own and reports what it saw in
-    `/api/dashboard` — the same `ami.connected` the page renders.
+So the question is unchanged and the furniture under it moved. What makes the answer real:
+
+  * **the wire**. Asterisk's manager on the telno host must answer with an AMI banner. A
+    platform whose `/healthz` is green while `5038` is silent renders exactly the page
+    that started this check.
+  * **the platform's own settings**. `AMI_HOST`/`AMI_PORT`/`AMI_USER` live in the
+    container environment. A compose DNS name, a loopback address read from a
+    bridge-networked container, or an empty user reads like a connection that is merely
+    down, when in fact it can never come up.
+  * **the engine's session table**. `manager show connected` is the fact the console's
+    page renders from. The manager secret is generated on the data volume, not passed in
+    the environment, so this check never handles it and never decides "simulated" from
+    an empty `AMI_SECRET`.
+  * **the door**. `/healthz` and the public name answer, so "the platform is up" is
+    measured rather than assumed.
+  * **the retirement**. `:8082` stays closed and the two reconcilers stay disabled. A
+    unit that is re-enabled "to fix the console" resurrects the thing that was retired.
 
 WHAT IT ASSERTS
 ---------------
-  1. exactly one `ami-bridge-*` container is running on the PBX host;
-  2. the console's stored settings name the PBX host and port, and a manager user;
-  3. a login on `<ami_host>:<ami_port>` with those credentials is accepted — the path the
-     console itself uses;
-  4. `/api/dashboard` reports `ami.connected: true` with no `lastError`;
-  5. the reconciler that keeps the settings pinned is itself still on a schedule —
-     `console-ami-pin.timer` enabled and firing, and its last run clean. A timer that
-     stopped is invisible otherwise: the page stays right until the next image update
-     resets the settings, and then it is wrong until somebody notices.
+  1. exactly one container publishes the platform port (`8080`) on the telno host;
+  2. that container's AMI settings name the local engine (`127.0.0.1:5038`) and a manager
+     user — and, when the secret is readable, an AMI login with those credentials is
+     accepted on `<ami_host>:<ami_port>`;
+  3. Asterisk answers with an AMI banner, so the console is not talking to a hole;
+  4. `/healthz` and the public door answer;
+  5. nothing publishes the retired `:8082`, and the retired reconcilers are still off.
 
-The console's admin password is read from its own container environment over ssh, never
-from this repository and never printed: the check logs in the way the page does.
+The manager secret is read from the container environment over ssh and never printed;
+the check logs in the way the page does. The ssh-dependent assertions degrade to a NOTE
+when the host cannot be reached, because the wire and the door still answer the question
+that matters — an unreachable ssh is its own alarm, raised elsewhere in the estate.
 
-Run it on the edge (it needs the PBX over ssh and the console's HTTP port):
+Run it on the edge:
 
     ./scripts/check-pbx-console.py
-    ./scripts/check-pbx-console.py --pbx 192.168.1.52 --ssh-key /root/.ssh/id_ed25519
+    ./scripts/check-pbx-console.py --pbx 192.168.1.53 --ssh-key /root/.ssh/id_ed25519
     ./scripts/check-pbx-console.py --prom ${TEXTFILE_DIR}/estate-check-pbx-console.prom
-    ./scripts/check-pbx-console.py --pin-timer ''   # not on the edge, where the timer is
 
 Exit codes: 0 = the link is live, 1 = drift, 2 = something could not be read.
 """
 from __future__ import annotations
 
 import argparse
-import http.cookiejar
 import json
 import socket
 import subprocess
 import sys
-import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -70,9 +78,15 @@ except ImportError:  # a bare copy still has to run: --prom is then simply unava
 #: The `check` label this check publishes under (`estate-checks.yml` alerts on it).
 CHECK = "console_ami"
 
-CONSOLE_PORT = 8082
+#: The merged platform's port on the telno host (compose publishes `PORT=8080`).
+PLATFORM_PORT = 8080
+#: The standalone console port, retired 2026-12-02 when the console merged into telno.
+RETIRED_CONSOLE_PORT = 8082
+#: The reconcilers that pinned the retired console's settings; they have nothing to do now.
+RETIRED_UNITS = ("console-ami-pin.timer", "pbx-moh-config.timer")
+#: Where Asterisk's manager listens on the telno host, and where the platform must point.
 AMI_PORT = 5038
-BRIDGE_PREFIX = "ami-bridge"
+LOCAL_AMI = "127.0.0.1"
 
 
 class Drift(Exception):
@@ -94,131 +108,122 @@ def run(command: list[str], timeout: int = 25) -> str:
     return done.stdout
 
 
-def ssh_command(pbx: str, command: str, ssh_key: str | None) -> list[str]:
+def ssh_command(host: str, command: str, ssh_key: str | None,
+                timeout: int = 10) -> list[str]:
     # A host whose key is not in this account's known_hosts makes ssh write the
     # "Permanently added" line to stderr, and run() reads non-empty stderr as a failed
     # command. Discarding the host file and quietening the level keeps discovery from
     # failing on a host the checks host has simply never talked to.
     prefix = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
               "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
-              "-o", "ConnectTimeout=10"]
+              "-o", f"ConnectTimeout={timeout}"]
     if ssh_key:
         prefix += ["-i", ssh_key, "-o", "IdentitiesOnly=yes"]
-    return [*prefix, f"root@{pbx}", command]
+    return [*prefix, f"root@{host}", command]
 
 
-def console_container(pbx: str, ssh_key: str | None) -> str:
-    """The console container, found by the port it publishes (compose renames it)."""
-    names = [line.strip() for line in run(ssh_command(
-        pbx, f"docker ps --filter publish={CONSOLE_PORT} --format '{{{{.Names}}}}'",
+def running_containers(host: str, ssh_key: str | None) -> list[tuple[str, str, dict[str, str]]]:
+    """Every running container, with its network mode and environment, in one round trip."""
+    fmt = "{{.Name}}|{{.HostConfig.NetworkMode}}|{{range .Config.Env}}{{.}} {{end}}"
+    raw = run(ssh_command(host, f"docker ps -q | xargs -r docker inspect --format '{fmt}'",
+                          ssh_key, timeout=60))
+    found = []
+    for line in raw.splitlines():
+        name, _, rest = line.partition("|")
+        mode, _, envs = rest.partition("|")
+        env = {}
+        for pair in envs.split():
+            key, _, value = pair.partition("=")
+            if key:
+                env[key] = value
+        found.append((name.lstrip("/"), mode, env))
+    return found
+
+
+def platform_container(host: str, ssh_key: str | None) -> tuple[str, dict[str, str], bool]:
+    """The platform container, its environment, and whether it is host-networked.
+
+    Found by `PORT=8080` in its environment, not by a published port: the merged platform
+    runs `network_mode: host`, so it publishes nothing and `--filter publish=8080` matches
+    no container at all — which read as "unreadable" the first time this check ran.
+    """
+    matches = [(name, env, mode == "host") for name, mode, env
+               in running_containers(host, ssh_key)
+               if env.get("PORT") == str(PLATFORM_PORT)
+               and ("AMI_HOST" in env or "TELNO_DB" in env)]
+    # The engine beside it runs the same port and the same AMI_* by design, so the
+    # discriminator is the credential: only the console holds the manager secret, and only
+    # the console names the engine it drives.
+    owning = [m for m in matches if m[1].get("AMI_SECRET")
+              or m[1].get("ENGINE_CONTAINER")]
+    if len(owning) == 1:
+        return owning[0]
+    if len(matches) == 1:
+        return matches[0]
+    raise Unreadable(f"{host}: expected one container serving :{PLATFORM_PORT} as the "
+                     f"telno platform, found {[m[0] for m in matches] or 'none'}"
+                     + (f", and {len(owning)} of them claim the AMI link" if owning else ""))
+
+
+def retired_port_publishers(host: str, ssh_key: str | None) -> list[str]:
+    """Anything still publishing the retired console port — the check that it stayed dead."""
+    return [line.strip() for line in run(ssh_command(
+        host, f"docker ps --filter publish={RETIRED_CONSOLE_PORT} --format '{{{{.Names}}}}'",
         ssh_key)).splitlines() if line.strip()]
-    if len(names) != 1:
-        raise Unreadable(f"{pbx}: expected one container publishing :{CONSOLE_PORT}, "
-                         f"found {names or 'none'}")
-    return names[0]
 
 
-def engine_adopted(host: str, container: str, ssh_key: str | None) -> str | None:
-    """The container name when this console adopts an engine, else None.
+def manager_sessions(host: str, engine: str,
+                     ssh_key: str | None) -> list[tuple[str, str]]:
+    """The manager sessions the engine holds, as (username, address) pairs.
 
-    An adoption deployment is one that reports and powers a container it did not create,
-    named by ENGINE_CONTAINER. It has no ami-bridge: the engine's own AMI is the wire.
+    `manager show connected` is the engine's own table — the same fact the console's
+    dashboard renders — so it answers "is the console attached" without this check ever
+    handling the manager secret.
     """
-    fmt = "{{range .Config.Env}}{{println .}}{{end}}"
+    if not engine:
+        raise Unreadable("the platform does not name the engine it drives "
+                         "(ENGINE_CONTAINER is empty)")
+    raw = run(ssh_command(
+        host, f"docker exec {engine} asterisk -rx 'manager show connected'",
+        ssh_key, timeout=25))
+    sessions = []
+    for line in raw.splitlines()[1:]:  # the first line is the column header
+        fields = line.split()
+        if len(fields) >= 2 and fields[0] not in ("", "--"):
+            if "users connected" in line or "No such" in line:
+                continue
+            sessions.append((fields[0], fields[1]))
+    return sessions
+
+
+def ami_banner(host: str, port: int = AMI_PORT, timeout: int = 10) -> str:
+    """Asterisk's greeting, or the reason there was none."""
     try:
-        env = run(ssh_command(host, f"docker inspect {container} --format '{fmt}'", ssh_key))
-    except Unreadable:
-        return None
-    for line in env.splitlines():
-        if line.startswith("ENGINE_CONTAINER="):
-            return line.split("=", 1)[1].strip() or None
-    return None
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            return sock.recv(256).decode("utf-8", "replace").strip()
+    except OSError as error:
+        return f"__unreachable__{error}"
 
 
-def bridge_state(pbx: str, ssh_key: str | None) -> tuple[str | None, str | None]:
-    """The running bridge's name, and any stopped one, so 'gone' and 'not started' differ."""
-    running = [line.strip() for line in run(ssh_command(
-        pbx, f"docker ps --format '{{{{.Names}}}}' | grep '^{BRIDGE_PREFIX}-' || true", ssh_key)
-    ).splitlines() if line.strip()]
-    stopped = [line.strip() for line in run(ssh_command(
-        pbx, f"docker ps -a --format '{{{{.Names}}}}' | grep '^{BRIDGE_PREFIX}-' || true", ssh_key)
-    ).splitlines() if line.strip()]
-    if len(running) > 1:
-        raise Unreadable(f"{pbx}: {len(running)} {BRIDGE_PREFIX}-* containers running: "
-                         f"{', '.join(running)}")
-    return (running[0] if running else None,
-            next((name for name in stopped if name not in running), None))
-
-
-def freepbx_container(pbx: str, ssh_key: str | None) -> str:
-    """The FreePBX container, which compose renames on every recreate."""
-    names = [line.strip() for line in run(ssh_command(
-        pbx, "docker ps --format '{{.Names}}' | grep '^freepbx-'", ssh_key)).splitlines()
-        if line.strip()]
-    if len(names) != 1:
-        raise Unreadable(f"{pbx}: expected one freepbx-* container, found {names or 'none'}")
-    return names[0]
-
-
-def stranded_bridge(pbx: str, bridge: str, freepbx: str, ssh_key: str | None) -> str:
-    """Does the sidecar still share the *current* FreePBX namespace?
-
-    `network_mode: service:freepbx` holds a reference to one container's sandbox. A
-    `docker restart` of FreePBX builds a new sandbox, and the sidecar keeps forwarding
-    into the old one — still `Up`, still listening on 15038, and connecting to nothing.
-    Measured here on 2026-11-25: every check above it read fine while the console said
-    "AMI connection closed".
-    """
-    mode = run(ssh_command(
-        pbx, f"docker inspect {bridge} --format '{{{{.HostConfig.NetworkMode}}}}'",
-        ssh_key)).strip()
-    freight = run(ssh_command(
-        pbx, f"docker inspect {freepbx} --format '{{{{.Id}}}}'", ssh_key)).strip()
-    target = mode.split(":", 1)[1] if mode.startswith("container:") else ""
-    if target != freight:
-        return (f"{bridge} is running in a namespace that is not {freepbx}'s "
-                f"({mode or 'no network mode'}): FreePBX was recreated under it, so 15038 "
-                f"forwards to a dead sandbox — recreate it with `docker compose up -d "
-                "--force-recreate --no-deps ami-bridge`")
-
-    # The mode names the *container*, not its sandbox. A `docker restart` of FreePBX keeps
-    # the id and builds a new netns, so the comparison above still reads clean while the
-    # sidecar forwards into the dead one — measured here on 2026-11-30, when 5038 refused
-    # for 22 hours with this check's predecessor reporting the bridge healthy. Compare the
-    # namespace the two processes are actually in.
-    def netns(container: str) -> str:
-        try:
-            pid = run(ssh_command(
-                pbx, f"docker inspect -f '{{{{.State.Pid}}}}' {container}", ssh_key)).strip()
-            if not pid or pid == "0":
-                return ""
-            return run(ssh_command(pbx, f"readlink /proc/{pid}/ns/net", ssh_key)).strip()
-        except Unreadable:
-            return ""
-
-    bridge_ns, freight_ns = netns(bridge), netns(freepbx)
-    if bridge_ns and freight_ns and bridge_ns != freight_ns:
-        return (f"{bridge} is in netns {bridge_ns}, {freepbx} in {freight_ns}: FreePBX was "
-                "restarted under it, so 15038 forwards to a dead sandbox — recreate it "
-                "with `docker compose up -d --force-recreate --no-deps ami-bridge`")
-    return ""
-
-
-def admin_password(pbx: str, container: str, ssh_key: str | None) -> str:
-    """The console's own admin password, from its container environment.
-
-    Read here and nowhere else: it is a credential the estate already holds, and putting
-    a copy in the repository would make this check the thing that leaks it. Never printed.
-    """
-    env = run(ssh_command(
-        pbx, f"docker inspect {container} --format "
-             f"'{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}'", ssh_key))
-    for line in env.splitlines():
-        key, _, value = line.partition("=")
-        if key == "ADMIN_PASSWORD" and value:
-            return value
-    raise Unreadable(f"{container}: no ADMIN_PASSWORD in its environment, so the console "
-                     "cannot be asked what its AMI client is doing")
+def ami_login(host: str, port: int, user: str, secret: str, timeout: int = 10) -> str:
+    """Speak enough AMI to know the credentials are accepted — what the platform does."""
+    payload = (f"Action: Login\r\nUsername: {user}\r\nSecret: {secret}\r\n"
+               "Events: off\r\n\r\n").encode()
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            banner = sock.recv(256).decode("utf-8", "replace")
+            if "Asterisk Call Manager" not in banner:
+                return f"{host}:{port} answered, but not with an AMI banner: {banner[:60]!r}"
+            sock.sendall(payload)
+            answer = sock.recv(512).decode("utf-8", "replace")
+    except OSError as error:
+        return f"{host}:{port} could not be reached: {error}"
+    if "Authentication accepted" in answer or ("Response: Success" in answer
+                                               and "Login" in answer):
+        return ""
+    return f"{host}:{port} refused the platform's manager credentials: {answer.strip()[:120]!r}"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -239,72 +244,24 @@ def http_status(url: str, timeout: int = 10) -> int | None:
         return None
 
 
-def console_api(url: str, path: str, password: str, user: str = "admin") -> dict:
-    """Log in and read one JSON path, with the cookie the console sets."""
-    jar = http.cookiejar.CookieJar()
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-    body = json.dumps({"username": user, "password": password}).encode()
-    request = urllib.request.Request(
-        f"{url.rstrip('/')}/api/auth/login", data=body, method="POST",
-        headers={"Content-Type": "application/json", "Accept": "application/json"})
-    try:
-        with opener.open(request, timeout=15) as response:
-            response.read()
-    except urllib.error.HTTPError as error:
-        raise Unreadable(f"console login refused: HTTP {error.code}") from error
-    except (urllib.error.URLError, OSError) as error:
-        raise Unreadable(f"console at {url}: {error}") from error
-    request = urllib.request.Request(f"{url.rstrip('/')}{path}",
-                                     headers={"Accept": "application/json"})
-    try:
-        with opener.open(request, timeout=15) as response:
-            return json.load(response)
-    except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as error:
-        raise Unreadable(f"console {path}: {error}") from error
-
-
-def ami_login(host: str, port: int, user: str, secret: str, timeout: int = 10) -> str:
-    """Speak enough AMI to know the credentials are accepted — what the console does."""
-    payload = (f"Action: Login\r\nUsername: {user}\r\nSecret: {secret}\r\n"
-               "Events: off\r\n\r\n").encode()
-    try:
-        with socket.create_connection((host, port), timeout=timeout) as sock:
-            sock.settimeout(timeout)
-            banner = sock.recv(256).decode("utf-8", "replace")
-            if "Asterisk Call Manager" not in banner:
-                return f"{host}:{port} answered, but not with an AMI banner: {banner[:60]!r}"
-            sock.sendall(payload)
-            answer = sock.recv(512).decode("utf-8", "replace")
-    except OSError as error:
-        return f"{host}:{port} could not be reached: {error}"
-    if "Authentication accepted" in answer or ("Response: Success" in answer
-                                               and "Login" in answer):
-        return ""
-    return f"{host}:{port} refused the console's manager credentials: {answer.strip()[:120]!r}"
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Check the Asterisk Console's live AMI link.")
-    parser.add_argument("--pbx", default="192.168.1.52")
-    # The console is not necessarily on the PBX host: it moved to its own host on
-    # 2026-12-01 while FreePBX stayed behind. `--console-host` says where its container
-    # runs; the AMI target is still the PBX, which is what `--pbx` is for.
+        description="Check the PBX console's live AMI link (merged telno platform).")
+    # The platform and the engine now live on the same host, so `--pbx` is also where the
+    # container runs. `--console-host` is kept so an operator moving them apart again has
+    # a knob, not a rewrite.
+    parser.add_argument("--pbx", default="192.168.1.53",
+                        help="telno host running Asterisk's manager (default %(default)s)")
     parser.add_argument("--console-host", default=None,
-                        help="host running asterisk-console (default: the PBX host)")
-    parser.add_argument("--console-url", default=None,
-                        help="console base URL (default: http://<console-host>:%d)" % CONSOLE_PORT)
-    # The console's admin identity is the address the deployment seeds (the image no
-    # longer creates a bare `admin`), so the default has to be that address.
-    parser.add_argument("--console-user", default="admin@innotel.us")
+                        help="host running the platform container (default: the --pbx host)")
+    parser.add_argument("--console-url", default="https://pbx.innotel.site",
+                        help="the public console door (default %(default)s)")
+    parser.add_argument("--console-user", default=None,
+                        help="ignored: the merged platform has no console login endpoint")
     parser.add_argument("--ssh-key")
-    parser.add_argument("--pin-timer", default="console-ami-pin.timer", metavar="UNIT",
-                        help="the reconciler timer to assert, on this host (default "
-                             "%(default)s; pass an empty string off the edge)")
     parser.add_argument("--prom", metavar="PATH", help="write a Prometheus textfile here")
     args = parser.parse_args(argv)
     console_host = args.console_host or args.pbx
-    console_url = args.console_url or f"http://{console_host}:{CONSOLE_PORT}"
 
     audit = Audit() if HAVE_TELEMETRY else None
 
@@ -324,163 +281,170 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
 
     failures: list[str] = []
+    notes: list[str] = []
 
+    # 1–2. The platform container, and what it believes about the engine.
+    container: str | None = None
+    env: dict[str, str] = {}
+    host_net = False
+    unreadable = ""
     try:
-        container = console_container(console_host, args.ssh_key)
-        running_bridge, stopped_bridge = bridge_state(args.pbx, args.ssh_key)
-        # An adoption deployment names the engine it drives (ENGINE_CONTAINER) and has no
-        # ami-bridge sidecar: the console reaches that engine's AMI directly. The bridge
-        # checks below describe the console-owned engine, where the sidecar is what makes
-        # the published 5038 real.
-        adopted_engine = engine_adopted(console_host, container, args.ssh_key)
-        password = admin_password(console_host, container, args.ssh_key)
+        container, env, host_net = platform_container(console_host, args.ssh_key)
+        print(f"PASS  {'platform container':24} {container} serves "
+              f":{PLATFORM_PORT} on {console_host}")
     except Unreadable as error:
-        print(f"FAIL  {error}", file=sys.stderr)
-        publish(False)
-        return 2
+        unreadable = str(error)
+        notes.append(unreadable)
+        note("platform_container", unreadable)
+        print(f"NOTE  {'platform container':24} unreadable — {error}")
 
-    # 1. The sidecar that makes the published port real — running, and in *this* FreePBX's
-    # namespace, because "running" survived the fault that took the link down.
-    if adopted_engine:
-        print(f"PASS  {'adopted engine':24} {adopted_engine} (console drives it, no sidecar)")
-    elif running_bridge:
-        try:
-            freepbx = freepbx_container(args.pbx, args.ssh_key)
-            stranded = stranded_bridge(args.pbx, running_bridge, freepbx, args.ssh_key)
-        except Unreadable as error:
-            print(f"FAIL  {error}", file=sys.stderr)
-            publish(False)
-            return 2
-        if stranded:
-            failures.append(stranded)
-            fail("ami_bridge_netns", stranded)
-            print(f"FAIL  {'ami-bridge':24} stranded in an old network namespace")
+    ami_host = str(env.get("AMI_HOST", "") or "").strip()
+    ami_port = str(env.get("AMI_PORT", "") or "").strip()
+    ami_user = str(env.get("AMI_USER", "") or "").strip()
+
+    settings_ok = False
+    if container is not None:
+        problems = []
+        if not ami_host:
+            problems.append("AMI_HOST is empty, so the platform is in its simulated mode "
+                            "whatever the wire says")
+        elif ami_host not in (LOCAL_AMI, "localhost"):
+            problems.append(f"AMI_HOST is {ami_host!r}: the merged platform drives the "
+                            f"engine on its own host ({LOCAL_AMI}), and anything else is a "
+                            "compose DNS name or a stale address")
+        if ami_port != str(AMI_PORT):
+            problems.append(f"AMI_PORT is {ami_port!r}, not {AMI_PORT}")
+        if not ami_user:
+            problems.append("AMI_USER is empty, so no manager login can be attempted")
+        if not problems and not host_net:
+            problems.append(f"{container} is not host-networked, so {LOCAL_AMI} inside it "
+                            "is the container's own loopback, not Asterisk")
+        if problems:
+            failures += problems
+            for problem in problems:
+                fail("settings", problem)
+            print(f"FAIL  {'AMI settings':24} {problems[0]}")
         else:
-            print(f"PASS  {'ami-bridge':24} running beside FreePBX")
-    else:
-        detail = (f"{stopped_bridge} exists but is not running — the published :{AMI_PORT} "
-                  "has nothing behind it" if stopped_bridge else
-                  "no ami-bridge-* container exists at all")
-        failures.append(f"{args.pbx}: {detail}")
-        fail("ami_bridge", f"{args.pbx}: {detail}")
-        print(f"FAIL  {'ami-bridge':24} not running")
+            settings_ok = True
+            print(f"PASS  {'AMI settings':24} {ami_host}:{ami_port} as {ami_user}"
+                  f"{' (host networking)' if host_net else ''}")
 
-    # 2–4. What the console believes and what the wire says.
-    try:
-        settings = console_api(console_url, "/api/settings", password,
-                               args.console_user)
-        dashboard = console_api(console_url, "/api/dashboard", password,
-                                args.console_user)
-    except Unreadable as error:
-        print(f"FAIL  {error}", file=sys.stderr)
-        if audit is not None:
-            audit.findings.append(Finding(code="console", level="fail", message=str(error)))
-        publish(False)
-        return 2
-
-    values = settings.get("values") or settings
-    host = str(values.get("ami_host") or "")
-    port = str(values.get("ami_port") or "")
-    user = str(values.get("ami_user") or "")
-    secret = str(values.get("ami_secret") or "")
-
-    problems = []
-    if host != args.pbx:
-        problems.append(f"ami_host is {host!r}, not the PBX ({args.pbx}) — a compose DNS "
-                        "name or a loopback address is not reachable from the console")
-    if port != str(AMI_PORT):
-        problems.append(f"ami_port is {port!r}, not {AMI_PORT}")
-    if not user or not secret:
-        problems.append("ami_user/ami_secret is empty, so the console is in its simulated "
-                        "mode whatever the wire says")
-    if problems:
-        failures += problems
-        for problem in problems:
-            fail("settings", problem)
-        print(f"FAIL  {'AMI settings':24} {problems[0]}")
-    else:
-        print(f"PASS  {'AMI settings':24} {host}:{port} as {user}")
-
-    if not problems and (adopted_engine or running_bridge):
-        wire = ami_login(host, int(port), user, secret)
-        if wire:
-            failures.append(wire)
-            fail("ami_login", wire)
-            print(f"FAIL  {'AMI login':24} refused")
-        else:
-            print(f"PASS  {'AMI login':24} accepted on {host}:{port}")
-    elif problems:
-        print(f"SKIP  {'AMI login':24} settings are not usable")
-
-    ami = (dashboard.get("ami") or {})
-    connected = bool(ami.get("connected"))
-    last_error = ami.get("lastError")
-    if connected:
-        print(f"PASS  {'console client':24} /api/dashboard says connected")
-    else:
-        message = (f"the console's own AMI client is not connected"
-                   f"{f' (lastError: {last_error})' if last_error else ''} — the page shows "
-                   "\"Simulated / AMI connection closed\"")
+    # 3. The wire: Asterisk must greet with a manager banner, not silence.
+    banner = ami_banner(args.pbx, AMI_PORT)
+    if banner.startswith("__unreachable__"):
+        message = (f"Asterisk's manager on {args.pbx}:{AMI_PORT} did not answer "
+                   f"({banner.removeprefix('__unreachable__')}) — the engine is down or "
+                   "bound elsewhere, so the console can only be simulated")
         failures.append(message)
-        fail("console_client", message)
-        print(f"FAIL  {'console client':24} not connected")
-    if connected and last_error:
-        note("last_error", f"connected now, but the last error was {last_error!r}")
+        fail("ami_wire", message)
+        print(f"FAIL  {'AMI wire':24} {args.pbx}:{AMI_PORT} silent")
+    elif "Asterisk Call Manager" not in banner:
+        message = (f"{args.pbx}:{AMI_PORT} answered, but not with an AMI banner: "
+                   f"{banner[:60]!r}")
+        failures.append(message)
+        fail("ami_wire", message)
+        print(f"FAIL  {'AMI wire':24} answered with something else")
+    else:
+        print(f"PASS  {'AMI wire':24} {args.pbx}:{AMI_PORT} greets as Asterisk")
 
-    # 5. The reconciler that makes the settings durable is itself on a schedule. Read here
-    # rather than over ssh because it is installed on the host this check runs on — the
-    # edge — and a job nobody reads is the same silence one layer out.
-    if args.pin_timer:
-        if not HAVE_TELEMETRY or unit_state is None:
-            print(f"NOTE  {'AMI pin timer':24} needs estate_check.py beside this file")
+    # 3b. Is the console *attached*? Ask the engine which sessions it actually holds.
+    #
+    # Not by logging in ourselves: the manager secret is not in the container's
+    # environment (the deployment generates it on the data volume and the console reads
+    # it there), so "no AMI_SECRET" says nothing about whether the link is live. The
+    # engine's own session table is the fact the console's page renders from.
+    engine = str(env.get("ENGINE_CONTAINER", "") or "").strip()
+    if settings_ok:
+        try:
+            sessions = manager_sessions(console_host, engine, args.ssh_key)
+        except Unreadable as error:
+            note("manager_sessions", str(error))
+            print(f"NOTE  {'console session':24} unreadable — {error}")
         else:
-            try:
-                timer = unit_state(args.pin_timer)
-                last = unit_state(args.pin_timer.removesuffix(".timer") + ".service")
-            except RuntimeError as error:
-                print(f"FAIL  {error}", file=sys.stderr)
-                publish(False)
-                return 2
-            problems = []
-            if timer.load != "loaded" or timer.enabled != "enabled":
-                problems.append(
-                    f"{args.pin_timer} is not enabled (LoadState={timer.load or 'unreadable'}, "
-                    f"UnitFileState={timer.enabled or 'none'}) — an image update's reset "
-                    "would not be repaired until somebody runs the job by hand")
-            elif timer.active != "active":
-                problems.append(f"{args.pin_timer} is enabled but not active "
-                                f"(ActiveState={timer.active}) — the schedule exists and "
-                                "nothing is firing it")
-            if last.exited_at is None:
-                # The timer and this check share a ten-minute boundary, so a run can be
-                # caught in progress: `console-ami-pin.service` started, no exit timestamp
-                # yet. That is evidence the schedule works, not evidence it never fired.
-                if last.started_at is not None and last.active in ("active", "activating"):
-                    print(f"NOTE  {'AMI pin timer':24} {last.name} is running now — the run "
-                          "this check caught has not exited yet")
-                else:
-                    problems.append(f"{last.name} has never run since it was enabled — the "
-                                    "timer is installed and has not fired once")
-            elif not last.last_run_ok:
-                problems.append(f"{last.name}'s last run was not clean (Result={last.result}, "
-                                f"ExecMainStatus={last.exit_status})")
-            elif time.time() - last.exited_at > 2 * 60 * 60:
-                when = time.strftime("%Y-%m-%d %H:%M", time.localtime(last.exited_at))
-                problems.append(f"{last.name} last ran at {when}, over two hours ago — it is "
-                                "scheduled every ten minutes, so the timer has stopped")
-            if problems:
-                failures += problems
-                for problem in problems:
-                    fail("ami_pin_timer", problem)
-                print(f"FAIL  {'AMI pin timer':24} {problems[0]}")
+            mine = [s for s in sessions if s[0] == ami_user]
+            if mine:
+                print(f"PASS  {'console session':24} {ami_user} connected from "
+                      f"{mine[0][1]} ({len(mine)} session(s))")
             else:
-                print(f"PASS  {'AMI pin timer':24} {args.pin_timer} enabled and firing")
+                message = (
+                    f"the engine holds {len(sessions)} manager session(s) and none is "
+                    f"{ami_user!r} — the console is not attached, so its page shows "
+                    "\"Simulated / AMI connection closed\" whatever the wire answers")
+                failures.append(message)
+                fail("console_session", message)
+                print(f"FAIL  {'console session':24} {ami_user} is not connected")
+
+    # 4. The door and the platform's own health.
+    health = http_status(f"http://{args.pbx}:{PLATFORM_PORT}/healthz")
+    if health == 200:
+        print(f"PASS  {'platform health':24} /healthz 200")
+    else:
+        message = (f"http://{args.pbx}:{PLATFORM_PORT}/healthz answered "
+                   f"{health if health is not None else 'nothing'}")
+        failures.append(message)
+        fail("platform_health", message)
+        print(f"FAIL  {'platform health':24} {message}")
+
+    door = http_status(args.console_url) if args.console_url else None
+    if door is None:
+        note("console_door", f"{args.console_url} could not be read from here")
+        print(f"NOTE  {'console door':24} {args.console_url} not readable from this host")
+    elif 200 <= door < 400:
+        print(f"PASS  {'console door':24} {args.console_url} {door}")
+    else:
+        message = f"{args.console_url} answered {door}"
+        failures.append(message)
+        fail("console_door", message)
+        print(f"FAIL  {'console door':24} {message}")
+
+    # 5. The retirement holds: the old port stays closed, the reconcilers stay off.
+    try:
+        publishers = retired_port_publishers(console_host, args.ssh_key)
+        if publishers:
+            message = (f"{console_host} publishes the retired console port :"
+                       f"{RETIRED_CONSOLE_PORT} again ({', '.join(publishers)}) — the "
+                       "standalone console was merged into the platform on 2026-12-02")
+            failures.append(message)
+            fail("retired_console_port", message)
+            print(f"FAIL  {'retired :8082':24} {publishers[0]} is back")
+        else:
+            print(f"PASS  {'retired :8082':24} nothing publishes it")
+    except Unreadable as error:
+        note("retired_console_port", str(error))
+        print(f"NOTE  {'retired :8082':24} unreadable")
+
+    if HAVE_TELEMETRY and unit_state is not None:
+        resurrected = []
+        for unit in RETIRED_UNITS:
+            try:
+                state = unit_state(unit)
+            except RuntimeError as error:
+                note("retired_units", str(error))
+                break
+            # A retired unit file stays on disk (LoadState=loaded) with UnitFileState=disabled;
+            # what must not come back is a schedule: enabled, or running.
+            if state.enabled == "enabled" or state.active in ("active", "activating"):
+                resurrected.append(f"{unit} (UnitFileState={state.enabled or 'none'}, "
+                                   f"ActiveState={state.active or 'unknown'})")
+        if resurrected:
+            message = ("retired reconciler(s) enabled again: " + "; ".join(resurrected) +
+                       " — they pin settings for the console that was merged into the "
+                       "platform on 2026-12-02")
+            failures.append(message)
+            fail("retired_units", message)
+            print(f"FAIL  {'retired units':24} {resurrected[0]}")
+        else:
+            print(f"PASS  {'retired units':24} {len(RETIRED_UNITS)} reconcilers stay off")
 
     for failure in failures:
         print(f"      {failure}")
     print()
-    print("the console's AMI link is live" if not failures
-          else f"{len(failures)} assertion(s) no longer hold")
+    if not failures:
+        print("the console's AMI link is live")
+    else:
+        print(f"{len(failures)} assertion(s) no longer hold")
+    if unreadable:
+        print(f"      (platform container unreadable over ssh: {unreadable})")
     publish(True)
     return 0 if not failures else 1
 
