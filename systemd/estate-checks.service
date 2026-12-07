@@ -328,7 +328,7 @@ ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add 
 # (framework code an upgrade overwrites), and the `raw PREROUTING` rule that keeps
 # :8083 on the LAN. The check reads all three, plus the session guard on the
 # break-glass 403 without which a successful sign-in is refused.
-ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-sso.py --prom ${TEXTFILE_DIR}/estate-check-pbx-sso.prom
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-sso.py --pbx 192.168.1.53 --token-file /root/.npm-token --prom ${TEXTFILE_DIR}/estate-check-pbx-sso.prom
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-console.py --pbx 192.168.1.53 --console-host 192.168.1.53 --prom ${TEXTFILE_DIR}/estate-check-pbx-console.prom
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-moh.py --pbx 192.168.1.53 --console-host 192.168.1.53 --prom ${TEXTFILE_DIR}/estate-check-pbx-moh.prom
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-webrtc.py --pbx 192.168.1.53 --prom ${TEXTFILE_DIR}/estate-check-pbx-webrtc.prom
