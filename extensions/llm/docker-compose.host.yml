@@ -104,6 +104,19 @@ services:
       # and `auto`/`coding` answers `503 No credentials for opencode`. A backup
       # pointed at the wrong path would preserve the stale copy and report success.
       - omniroute-data:/app/data
+    healthcheck:
+      # The image's own HEALTHCHECK declares `--start-period=15s`. A cold boot
+      # on this host measured ~72 s on 3.8.55 (2026-12-06), so Docker reports
+      # `unhealthy` for most of the boot and anything that gates on health —
+      # `docker ps`, a compose `depends_on: condition: service_healthy`, a
+      # person checking after a recreate — sees a failure that is not one.
+      # Override the window, not the probe: the image's own
+      # `node healthcheck.mjs` knows which route answers after migrations.
+      test: ["CMD", "node", "healthcheck.mjs"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
 
   gateway-sso:
     init: true
