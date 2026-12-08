@@ -268,4 +268,5 @@ check` and `What the checks noticed` query the shared metric family with no chec
 so the new row and its wildcard note appear as soon as the check publishes. The dedicated
 panels are for checks that publish a metric beyond the shared ones — vault, mail auth,
 DMARC, music on hold. What does move with every check is the `Checks reporting`
-threshold, which counts the unit's ExecStart lines and now reads 48.
+threshold, which counts the checks the unit launches — one `ExecStart=` line each,
+the trailing `drain` job aside — and read 48 on the day this was written.
