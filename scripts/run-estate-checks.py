@@ -6,9 +6,11 @@ WHY THIS EXISTS
 `systemd/estate-checks.service` is a `Type=oneshot` unit with one `ExecStart=` per check, and
 systemd runs those strictly in order. Almost all of that time is *waiting*, not work: each
 check asks a host, a container runtime, a provider or a DNS resolver something over the
-network, so the unit sat at 17.7 s of CPU for 254 s of wall (measured 2026-11-18 on the
-edge). Two of the checks alone (a 300-host sweep and a latency matrix) account for a
-quarter of it, and every one of them spends its time blocked on a socket.
+network. The only measurement is from 2026-11-18, when the unit ran 39 checks: 17.7 s of CPU
+for 254 s of wall on the edge, and two of them (a 300-host sweep and a latency matrix)
+accounting for a quarter of it, with every one blocked on a socket. The unit runs 52 checks
+now and nothing has re-measured that, so read the numbers as why this script exists, not as
+today's runtime.
 
 The obvious fix — start them together — cannot be a `ExecStart=` edit, because the unit's
 `ExecStart=` lines are the estate's *install inventory*: `install-estate-checks.sh` derives
