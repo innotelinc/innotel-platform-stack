@@ -123,4 +123,4 @@ about a day, and `backup.yml` catches neither half: it asks whether the last dum
 and a dump that is writing to a directory nobody scrapes keeps on being good. The snapshot
 above is a one-off proof for the day of the move; the standing proof is that
 `innotel_estate_check_last_run_timestamp` has a series per check, which the dashboard's
-"Checks reporting" panel counts against the unit's own `ExecStart` list.
+"Checks reporting" panel counts against the checks its `ExecStart=` lines launch.

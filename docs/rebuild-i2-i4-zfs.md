@@ -103,7 +103,7 @@ for the host profile — every one of them is a decision that is easy to lose.
    `auth` goes first among the instances: the edge's sign-in depends on it.
 4. Verify: `incus storage list` shows two `zfs` pools; `zpool status` is clean; `incus list`
    shows every instance `RUNNING`; `ensure-console-ami.py` puts the console's AMI settings
-   back; the estate checks are 49/49.
+   back; the estate checks are 52/52.
 
 ### Phase 2 — `i4`
 
