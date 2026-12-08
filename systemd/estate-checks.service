@@ -46,12 +46,14 @@ Environment=TEXTFILE_DIR=/var/lib/node_exporter/textfile
 # is keyed by systemd's `INVOCATION_ID`, so two runs cannot read each other's list.
 #
 # JOBS is deliberately small: this is 2 vCPU that also carries 24 containers, and the
-# point is to overlap the waiting, not to fork the estate at once. Measured 2026-11-18:
-# 39 checks took 254 s one after another, of which 54 s was the single slowest, and 76-101 s
-# at six (six runs: 75.8, 76.9, 79, 89.7, 100.6 of drain). The spread is the edge's own load
-# — the slowest run was the one that began while another agent was busy — so the honest
-# number to expect is 1.5-2 minutes, not a minute. Raising this would load the edge, which
-# is the host every other check is measuring.
+# point is to overlap the waiting, not to fork the estate at once. The only measurement
+# is from 2026-11-18, when the unit ran 39 checks: 254 s one after another, of which 54 s
+# was the single slowest, and 76-101 s at six (six runs: 75.8, 76.9, 79, 89.7, 100.6 of
+# drain). The spread is the edge's own load — the slowest run was the one that began while
+# another agent was busy — so the honest number to expect then was 1.5-2 minutes, not a
+# minute. Those timings belong to that day and that check set: the unit runs 52 checks now
+# and nothing has re-measured them, so read this as why JOBS is 6, not as today's runtime.
+# Raising this would load the edge, which is the host every other check is measuring.
 # SPOOL is `/run` because the list is worthless after a reboot, and a reboot is the
 # one time a leftover would be replayed.
 Environment=ESTATE_CHECK_JOBS=6
