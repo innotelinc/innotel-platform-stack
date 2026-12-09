@@ -31,9 +31,13 @@ WHAT IT ASSERTS
   3. headers forged from a non-edge peer are refused (403) — the gateway cannot be
      impersonated by anything that can reach the published admin port.
 
-Run it where docker can reach the edge container (the `proxy` container on i2):
+Run it where docker can reach the edge container. Since 2026-12-08 NPM runs as
+`npm-edge` on the i4 host, so the edge's `proxy` container reaches it over ssh; that image
+carries Node but no `curl`, so each hop is made with `fetch` on the same runtime that
+serves the request:
 
-    ./scripts/check-edge-sso-door.py --container cerulean-npm
+    ./scripts/check-edge-sso-door.py --container npm-edge \
+        --docker 'ssh -o BatchMode=yes root@192.168.1.54 docker'
     ./scripts/check-edge-sso-door.py --required-group cerulean-platform \
         --learner-email learner@example.org --learner-groups "AthenIQ LMS,learners"
     ./scripts/check-edge-sso-door.py --prom ${TEXTFILE_DIR}/estate-check-edge-sso-door.prom
@@ -63,8 +67,28 @@ except ImportError:  # a bare copy still has to run: --prom is then simply unava
 CHECK = "edge_sso_door"
 
 LOOPBACK_URL = "http://127.0.0.1:81/api/tokens/sso"
-#: The edge's own address on `npm-gate` — a peer the vhost must NOT vouch for.
-EDGE_PEER_URL = "http://172.31.42.20:81/api/tokens/sso"
+#: The port the vhost must NOT vouch for a request coming in on. The peer address is the
+#: container's own bridge gateway, discovered per container: the old constant named
+#: `172.31.42.20`, an address on `npm-gate`, a network that left with `cerulean-npm`.
+PEER_PORT = 81
+#: The request, made by the container's own Node runtime. `curl` is not in the `npm-edge`
+#: image, and installing a package in the edge just to be probed is the wrong trade —
+#: the app is a Node program, so the hop uses the runtime that serves it. The program is
+#: written into the container once and then run by path: `--docker` may be an `ssh`
+#: prefix, and ssh joins its arguments into one string that a far-side shell parses, so
+#: nothing passed as an argument here may contain a space, a quote or a metacharacter.
+PROBE_PATH = "/tmp/npm-sso-probe.js"
+PROBE_PROGRAM = """
+const url = process.argv[2];
+const headers = {"Content-Type": "application/json"};
+for (const pair of process.argv.slice(3)) {
+  const at = pair.indexOf("=");
+  if (at > 0) { headers[pair.slice(0, at)] = pair.slice(at + 1); }
+}
+fetch(url, {method: "POST", headers, body: "{}"})
+  .then(async (r) => process.stdout.write(r.status + "\\n" + (await r.text())))
+  .catch((e) => process.stdout.write("0\\n" + e.message));
+"""
 
 
 @dataclass(frozen=True)
@@ -78,7 +102,26 @@ class Case:
     note: str
 
 
-def cases(url: str, email: str, groups: str, required_group: str) -> list[Case]:
+def container_gateway(prefix: list[str], container: str) -> str:
+    """The bridge gateway the container reaches the published admin port through."""
+    # `--docker` may be an `ssh` prefix, and ssh joins its arguments into one string that
+    # a shell on the far side parses: a space or a `;` in the template would split it.
+    # Quoting it for that shell keeps the template one word (a local prefix needs no
+    # quoting, and would otherwise pass the quotes to docker itself).
+    fmt = "{{range .NetworkSettings.Networks}}{{.Gateway}};{{end}}"
+    if prefix and prefix[0].rsplit("/", 1)[-1] == "ssh":
+        fmt = "'" + fmt + "'"
+    try:
+        done = subprocess.run([*prefix, "inspect", "-f", fmt, container],
+                              capture_output=True, text=True, timeout=25)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    gateways = [g for g in done.stdout.strip().split(";") if g.strip()]
+    return gateways[0].strip() if gateways else ""
+
+
+def cases(url: str, peer_url: str, email: str, groups: str,
+          required_group: str) -> list[Case]:
     """The three verdicts, as requests. `groups` is the learner's Authentik group list."""
     identity = [f"X-Forwarded-Email: {email}", "X-Forwarded-User: learner"]
     return [
@@ -98,7 +141,7 @@ def cases(url: str, email: str, groups: str, required_group: str) -> list[Case]:
         ),
         Case(
             name="forged identity from the admin port",
-            url=EDGE_PEER_URL,
+            url=peer_url,
             headers=("X-Forwarded-Email: attacker@example.org",
                      "X-Forwarded-Groups: cerulean-platform"),
             expect=403,
@@ -107,18 +150,38 @@ def cases(url: str, email: str, groups: str, required_group: str) -> list[Case]:
     ]
 
 
+def install_probe(prefix: list[str], container: str) -> bool:
+    """Write the probe into the container. Its text travels on stdin, never in argv."""
+    try:
+        done = subprocess.run([*prefix, "exec", "-i", container, "tee", PROBE_PATH],
+                              input=PROBE_PROGRAM, capture_output=True, text=True,
+                              timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
+
+
 def run_case(case: Case, container: str, docker: list[str] | None = None) -> tuple[int, str]:
-    """Send one case with curl *inside* the edge container; return (status, body)."""
-    command = [*(docker or ["docker"]), "exec", container, "curl", "-s", "-o", "-",
-               "-w", "\n%{http_code}"]
-    command += ["-m", "8", "-X", "POST", "-H", "Content-Type: application/json"]
+    """Send one case from *inside* the edge container; return (status, body)."""
+    prefix = list(docker or ["docker"])
+    remote = bool(prefix) and prefix[0].rsplit("/", 1)[-1] == "ssh"
+    if not install_probe(prefix, container):
+        return 0, f"could not write {PROBE_PATH} into {container}"
+    pairs: list[str] = []
     for header in case.headers:
-        command += ["-H", header]
-    command += ["-d", "{}", case.url]
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
+        key, _, value = header.partition(":")
+        pair = f"{key.strip()}={value.strip()}"
+        # Quoted for the far-side shell only: a local `docker` would pass the quotes on.
+        pairs.append(f"'{pair}'" if remote else pair)
+    command = [*prefix, "exec", container, "node", PROBE_PATH, case.url, *pairs]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, check=False,
+                              timeout=30)
+    except subprocess.TimeoutExpired:
+        return 0, "the probe did not answer within 30 s"
     if done.returncode != 0:
         return 0, (done.stderr or done.stdout).strip()
-    body, _, status = done.stdout.rpartition("\n")
+    status, _, body = done.stdout.partition("\n")
     try:
         return int(status.strip() or 0), body.strip()
     except ValueError:
@@ -139,7 +202,10 @@ def verdict(case: Case, status: int, body: str) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Drive the edge's half of the SSO flow.")
-    parser.add_argument("--container", default="cerulean-npm")
+    parser.add_argument("--container", default="npm-edge")
+    parser.add_argument("--peer-url", default="",
+                        help="endpoint as a non-edge peer reaches it (default: discovered "
+                             "from the container's bridge gateway)")
     parser.add_argument("--docker", default="docker",
                         help="command prefix that reaches the docker CLI, e.g. "
                              "'incus exec proxy -- docker' when the edge is reached through Incus")
@@ -153,9 +219,18 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     prefix = shlex.split(args.docker)
+    peer_url = args.peer_url
+    if not peer_url:
+        gateway = container_gateway(prefix, args.container)
+        if not gateway:
+            print(f"FAIL  {'peer address':38} could not discover the bridge gateway of "
+                  f"{args.container} — pass --peer-url", file=sys.stderr)
+            return 2
+        peer_url = f"http://{gateway}:{PEER_PORT}/api/tokens/sso"
     failed = 0
     audit = Audit() if HAVE_TELEMETRY else None
-    for case in cases(args.url, args.learner_email, args.learner_groups, args.required_group):
+    for case in cases(args.url, peer_url, args.learner_email, args.learner_groups,
+                      args.required_group):
         status, body = run_case(case, args.container, prefix)
         ok = verdict(case, status, body)
         failed += 0 if ok else 1

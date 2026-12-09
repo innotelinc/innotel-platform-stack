@@ -31,11 +31,12 @@ WHAT IT ASSERTS
 ---------------
   1. every FreePBX GUI name's NPM host still has `location /admin` with the five
      `X-authentik-*` proxy headers inside it, and the gate at server level;
-  2. `pbx.innotel.site` (the Asterisk Console) is still not usable anonymously. It is
-     self-gated since 2026-11-29 — NPM carries no gate for it, and its own session layer
-     refuses `/api/*` (only `/api/health` is public, for the edge's probe). A gate that
-     reappears on the NPM host with no outpost behind it is the half-restored state that
-     locks everyone out, and it is a failure here;
+  2. `pbx.innotel.site` (the Asterisk Console, which since 2026-12-02 is the `telno`
+     platform) is still not usable anonymously. It is self-gated — NPM carries no gate for
+     it, and its own session layer refuses `/api/me` and `/api/calls` (only `/healthz` is
+     public, for the edge's probe). A gate that reappears on the NPM host with no outpost
+     behind it is the half-restored state that locks everyone out, and it is a failure
+     here;
   3. `gui_auth.php` still carries the marker, the break-glass path, and the session
      guard on the break-glass 403;
   4. `:8083` is still LAN-only — `raw PREROUTING` returns 192.168.1.0/24 and drops the
@@ -92,16 +93,22 @@ GUI_NAMES = (
 )
 
 CONSOLE_NAME = "pbx.innotel.site"
-#: Where the console answers the way a client reaches it. It is self-gated since
-#: 2026-11-29: the console was rebuilt with its own session layer and the Authentik path
-#: (provider 73, app `innotel-pbx-console`, the `authentik-pbx-outpost` container) was
-#: retired with it, so NPM host 410 carries no gate.
+#: Where the console answers the way a client reaches it. Self-gated since 2026-11-29 (its
+#: own session layer; provider 73, app `innotel-pbx-console` and `authentik-pbx-outpost`
+#: were retired with it, so the NPM host carries no gate).
+#:
+#: Since the 2026-12-02 merge the console *is* the `telno` platform on `192.168.1.53:8080`,
+#: and `pbx.innotel.site` is its System Control door. The endpoint names moved with it:
+#: the platform answers `/api/me` and `/api/calls` with 401 to an anonymous client and
+#: leaves `/healthz` open for the edge's probe. The old console's `/api/session`,
+#: `/api/instances` and `/api/health` no longer exist at all, so asserting 401 on them
+#: read a working platform as a broken door.
 CONSOLE_URL = f"https://{CONSOLE_NAME}"
 #: API paths that must refuse an anonymous client, and the one that must answer. `/` is a
 #: single-page app and answers 200 on every path, so a page probe cannot tell a login
 #: screen from the console; the API is what carries the property.
-CONSOLE_CLOSED_APIS = ("/api/session", "/api/instances")
-CONSOLE_OPEN_API = "/api/health"
+CONSOLE_CLOSED_APIS = ("/api/me", "/api/calls")
+CONSOLE_OPEN_API = "/healthz"
 
 SHIM_MARKER = "Sign-in is managed by Cerulean Authentik"
 BREAK_GLASS = "/run/freepbx-sso-break-glass"
@@ -226,9 +233,12 @@ def check_console(hosts: list[dict]) -> list[str]:
     Authentik path was retired with it — provider 73, app `innotel-pbx-console` and the
     dedicated `authentik-pbx-outpost` are gone from Authentik, and NPM host 410 carries
     no gate. The property that matters is unchanged (an anonymous client cannot use the
-    console), but it now lives in the application, so that is what is asserted. A gate
-    that reappears on 410 with no outpost behind it is the half-restored state that locks
-    everybody out, and it is a failure here rather than a pass.
+    console), but it now lives in the application, so that is what is asserted. On
+    2026-12-02 the console merged into the `telno` platform, whose `/api/me` and
+    `/api/calls` are the endpoints that must refuse: the retired names are gone, not
+    closed. A gate that reappears on the NPM host with no outpost behind it is the
+    half-restored state that locks everybody out, and it is a failure here rather than a
+    pass.
     """
     config = host_for(hosts, CONSOLE_NAME).get("advanced_config") or ""
     failures = []

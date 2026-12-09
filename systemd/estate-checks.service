@@ -252,7 +252,7 @@ ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add 
 # host that drifted off the target `scripts/edge-vhost-targets.tsv` pins. Reads the
 # generated blocks where the edge keeps them (the `proxy` container's volume) and
 # TCP-connects every target; the discard port is reported as parked, not dead.
-ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-edge-vhost-targets.py --config-dir /usr/src/proxy/data/nginx --expect /opt/innotel/estate-checks/edge-vhost-targets.tsv --prom ${TEXTFILE_DIR}/estate-check-edge-vhost-targets.prom
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-edge-vhost-targets.py --config-dir /edge-data/nginx --expect /opt/innotel/estate-checks/edge-vhost-targets.tsv --prom ${TEXTFILE_DIR}/estate-check-edge-vhost-targets.prom
 
 # And the other way a door is lost without a word (2026-10-30): NPM's own record of a
 # host and the file it wrote are two copies of one fact, and neither write direction
@@ -265,14 +265,14 @@ ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add 
 # rather than `database.sqlite` because this NPM is MySQL-backed; NPM_ADMIN_EMAIL /
 # NPM_ADMIN_PASSWORD come from the EnvironmentFile above (there is no default
 # credential and it must never carry one), and a missing one is exit 2, not a pass.
-ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-npm-config-drift.py --api http://192.168.1.71:81 --data-dir /usr/src/proxy/data --prom ${TEXTFILE_DIR}/estate-check-npm-config-drift.prom
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-npm-config-drift.py --api http://192.168.1.54:81 --data-dir /edge-data --prom ${TEXTFILE_DIR}/estate-check-npm-config-drift.prom
 
 # And the name the row publishes (2026-11-29). `app.monarch.innotel.us` was a complete
 # vhost — certificate, live target, 200 by name — with no DNS record at all, and row 185
 # `grafana.pbx.it.com` was the same fault in `pbx.it.com`. Every check above asks whether
 # a door answers; this one asks whether the name can be looked up, for every enabled row
 # rather than the pinned few.
-ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-npm-vhost-dns.py --api http://192.168.1.71:81 --prom ${TEXTFILE_DIR}/estate-check-npm-vhost-dns.prom
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-npm-vhost-dns.py --api http://192.168.1.54:81 --prom ${TEXTFILE_DIR}/estate-check-npm-vhost-dns.prom
 
 # And that a moved workload stays moved (2026-11-16). `monarch` left `i1` because one
 # spindle could not carry it, and the enforceable half of that move is the *name*: the
@@ -297,7 +297,7 @@ ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add 
 # same script's `--apply` puts a drifted pin back through the API, which updates the row,
 # the file and the running nginx in one write. NPM_ADMIN_EMAIL/NPM_ADMIN_PASSWORD come
 # from the EnvironmentFile above.
-ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-edge-vhost-pins.py --api http://192.168.1.71:81 --config-dir /usr/src/proxy/data/nginx --pins /opt/innotel/estate-checks/edge-vhost-targets.tsv --redirect-pins /opt/innotel/estate-checks/edge-redirect-targets.tsv --check-destinations --prom ${TEXTFILE_DIR}/estate-check-edge-vhost-pins.prom
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-edge-vhost-pins.py --api http://192.168.1.54:81 --config-dir /edge-data/nginx --pins /opt/innotel/estate-checks/edge-vhost-targets.tsv --redirect-pins /opt/innotel/estate-checks/edge-redirect-targets.tsv --check-destinations --prom ${TEXTFILE_DIR}/estate-check-edge-vhost-pins.prom
 
 # The media estate's doors, from the outside: `media.innotel.us` has to answer with
 # Jellyfin's own page (published, not gated, since 2026-09-18) and `iptv.innotel.us` has to
@@ -322,7 +322,7 @@ ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add 
 # asserted anything and published no series: 2026-11-18, found when the run was made
 # parallel and its failure became visible. The default is plain `docker`, which is the CLI
 # in this container, and all three verdicts hold.
-ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-edge-sso-door.py --prom ${TEXTFILE_DIR}/estate-check-edge-sso-door.prom
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-edge-sso-door.py --container npm-edge --docker 'ssh -o BatchMode=yes root@192.168.1.54 docker' --prom ${TEXTFILE_DIR}/estate-check-edge-sso-door.prom
 
 # And the PBX's own sign-in posture (2026-11-25): the FreePBX GUI has no password
 # door. Three owners outside this repository can put it back — NPM's row (the identity
@@ -330,7 +330,7 @@ ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add 
 # (framework code an upgrade overwrites), and the `raw PREROUTING` rule that keeps
 # :8083 on the LAN. The check reads all three, plus the session guard on the
 # break-glass 403 without which a successful sign-in is refused.
-ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-sso.py --pbx 192.168.1.53 --token-file /root/.npm-token --prom ${TEXTFILE_DIR}/estate-check-pbx-sso.prom
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-sso.py --pbx 192.168.1.53 --npm-url http://192.168.1.54:81 --token-file /root/.npm-token --prom ${TEXTFILE_DIR}/estate-check-pbx-sso.prom
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-console.py --pbx 192.168.1.53 --console-host 192.168.1.53 --prom ${TEXTFILE_DIR}/estate-check-pbx-console.prom
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-moh.py --pbx 192.168.1.53 --console-host 192.168.1.53 --prom ${TEXTFILE_DIR}/estate-check-pbx-moh.prom
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-pbx-webrtc.py --pbx 192.168.1.53 --prom ${TEXTFILE_DIR}/estate-check-pbx-webrtc.prom
