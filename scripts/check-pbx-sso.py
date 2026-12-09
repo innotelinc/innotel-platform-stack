@@ -283,21 +283,34 @@ def check_shim(pbx: str, container: str, ssh_key: str | None) -> list[str]:
 
 
 def ssh_command(pbx: str, command: str, ssh_key: str | None) -> list[str]:
+    # A host whose key is not in this account's known_hosts makes ssh write the
+    # "Permanently added" line to stderr, and run() reads non-empty stderr as a failed
+    # command — which reported every probe as unreadable on a host that answered fine.
     prefix = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
-              "-o", "ConnectTimeout=10"]
+              "-o", "ConnectTimeout=10", "-o", "UserKnownHostsFile=/dev/null",
+              "-o", "LogLevel=ERROR"]
     if ssh_key:
         prefix += ["-i", ssh_key, "-o", "IdentitiesOnly=yes"]
     return [*prefix, f"root@{pbx}", command]
 
 
+class FreePBXRetired(Exception):
+    """FreePBX is gone, so the assertions about its shim no longer have a subject."""
+
+
 def container_on(pbx: str, ssh_key: str | None) -> str:
-    """The FreePBX container's name, which compose renames on every recreate."""
-    names = [line.strip() for line in run(ssh_command(
-        pbx, "docker ps --format '{{.Names}}' | grep '^freepbx-'", ssh_key)).splitlines()
-        if line.strip()]
-    if len(names) != 1:
-        raise Unreadable(f"{pbx}: expected one freepbx-* container, found {names or 'none'}")
-    return names[0]
+    """The FreePBX container's name, which compose renames on every recreate.
+
+    FreePBX was removed from the estate on 2026-12-02. An empty result is that fact -
+    not an unreadable host - and it retires the `gui_auth.php` and break-glass
+    assertions, which lived in a container that can never come back.
+    """
+    listed = run(ssh_command(
+        pbx, "docker ps --format '{{.Names}}' | grep '^freepbx-' || true", ssh_key))
+    names = [line.strip() for line in listed.splitlines() if line.strip()]
+    if len(names) > 1:
+        raise Unreadable(f"{pbx}: expected at most one freepbx-* container, found {names}")
+    return names[0] if names else ""
 
 
 def check_acl(pbx: str, ssh_key: str | None) -> list[str]:
@@ -429,6 +442,10 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         container = args.container or container_on(args.pbx, args.ssh_key)
+        if not container:
+            print(f"PASS  {'FreePBX shim':24} retired with FreePBX on 2026-12-02 — no "
+                  f"freepbx-* container to audit on {args.pbx}")
+            raise FreePBXRetired
         found = check_shim(args.pbx, container, args.ssh_key)
         failures += found
         for message in found:
@@ -447,6 +464,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{'FAIL' if found else 'PASS'}  {'break-glass drill':24} monthly timer live, "
               "last run clean")
         warnings += check_break_glass(args.pbx, container, args.ssh_key)
+    except FreePBXRetired:
+        pass
     except Unreadable as error:
         print(f"FAIL  {error}", file=sys.stderr)
         if audit is not None:
