@@ -3,11 +3,17 @@
 
 WHY THIS EXISTS
 ---------------
-`docs/pbx-sso-2026-11-25.md` made the Asterisk Console's music-on-hold real: FreePBX
-mounts the console's `…-pbx-data/_data/media/moh` directory at `/var/lib/asterisk/moh`,
-the console publishes into its own store (`MOH_PUBLISH_DIR=/data/media/moh`), and
+`docs/pbx-sso-2026-11-25.md` made the Asterisk Console's music-on-hold real: the engine
+mounts the console's media directory at `/var/lib/asterisk/moh`, and
 `musiconhold_console.conf` defines `[default]` and `[jazz]` with a directory *inside*
 that mount.
+
+The furniture moved on 2026-12-02: the standalone console was merged into the `telno`
+platform, so nothing publishes `:8082` or `:8097` any more. The audio now lives in one
+host directory (`/srv/pbx-moh` on the telno host), bind-mounted **read-only** into
+`telno-engine`. There is no publisher container to read a store from — the store *is*
+that directory — and the reconcilers that pinned the old console's settings
+(`pbx-moh-config.timer`, `console-ami-pin.timer`) were retired the same day.
 
 Every one of those is a file or a mount outside this repository, and each fails
 silently. A mount dropped from Coolify's stored compose leaves the stock
@@ -20,16 +26,15 @@ the estate reports them — the only symptom is on hold music that is not there.
 
 WHAT IT ASSERTS
 ---------------
-  1. FreePBX mounts the console's media directory at `/var/lib/asterisk/moh`, the path
-     Asterisk reads — and, as a note, at `/data/media/moh`, the path the console's
-     generated config names;
+  1. the engine mounts the host's media store at `/var/lib/asterisk/moh`, the path
+     Asterisk reads, and the mount's source **is** that store;
   2. every class `moh show classes` names has its directory **under that mount**, and
-     that directory holds at least one readable, non-empty file inside FreePBX;
+     that directory holds at least one readable, non-empty file inside the engine;
   3. `moh show files` names at least one file for every class — the list Asterisk
      actually plays from, which is not the same fact as the directory existing;
-  4. every class with audio in the console's own publish directory has an Asterisk
-     class. A published class nothing plays is silence, and the console calls that
-     published;
+  4. every class directory in the host store holds readable audio, and every one of them
+     has an Asterisk class. Audio nothing plays is silence, and a class with no audio is
+     silence too;
   5. `/var/lib/asterisk/moh` is mounted **read-only**. The console owns the audio and
      Asterisk only reads it, so a write through this mount edits the console's store —
      and nothing else would say so;
@@ -38,31 +43,30 @@ WHAT IT ASSERTS
      own `[default]` points at the mount itself; the include is one line in a file the
      image ships stock, so an image update or a recreated config volume silently
      reinstates silence while every mount still looks right;
-  7. the reconciler that puts those two files back (`pbx-moh-config.timer`) is enabled,
-     active, and its last run is clean and recent. It is read on this host, the edge,
-     where it is installed: a repair job that stopped is invisible until the next
-     volume is recreated, which is the one moment nobody is watching.
+  7. the retirement holds: nothing publishes the old console's `:8082`/`:8097` again,
+     and neither retired reconciler is enabled or running. A unit re-enabled "to fix the
+     music" resurrects the console that was merged away.
 
 It also publishes the files it counted per class
 (`innotel_estate_check_moh_files{class="…",source="asterisk|console"}`), so the
 dashboard says *which* class went quiet rather than only that the check went red.
 
-Reads the two containers over ssh, the way `check-pbx-console.py` does. No credential is
-used or stored: everything here is `docker exec` and `docker inspect`.
+Reads the engine container and the host store over ssh, the way `check-pbx-console.py`
+does. No credential is used or stored: everything here is `docker exec`, `docker
+inspect`, and a file count on the host.
 
 WHICH SWITCH
 ------------
-The estate has one Asterisk, and it is not necessarily FreePBX. A console that adopts an
-engine names it in `ENGINE_CONTAINER`, exactly as `check-pbx-console.py` reads it; when
-that is set, the classes, `moh show files` and the mount at `/var/lib/asterisk/moh` are
-read from that engine on the console's host, and `--pbx` is not consulted at all. Reading
-FreePBX on a host where it has been stopped would report every class as silence on a
-switch nobody calls.
+The estate has one Asterisk, and it is not FreePBX. The platform names the engine it
+drives in `ENGINE_CONTAINER`; when that is absent the engine is found by the name in
+`--engine` on the platform's host, and `--pbx` is not consulted at all. Reading FreePBX
+on a host where it has been stopped would report every class as silence on a switch
+nobody calls.
 
 Run it on the edge (it needs the PBX over ssh):
 
     ./scripts/check-pbx-moh.py
-    ./scripts/check-pbx-moh.py --pbx 192.168.1.52 --ssh-key /root/.ssh/id_ed25519
+    ./scripts/check-pbx-moh.py --console-host 192.168.1.53 --ssh-key /root/.ssh/id_ed25519
     ./scripts/check-pbx-moh.py --prom ${TEXTFILE_DIR}/estate-check-pbx-moh.prom
     ./scripts/check-pbx-moh.py --config-timer ''   # not on the edge, where it is installed
 
@@ -92,13 +96,19 @@ except ImportError:  # a bare copy still has to run: --prom is then simply unava
 #: The `check` label this check publishes under (`estate-checks.yml` alerts on it).
 CHECK = "pbx_moh"
 
-CONSOLE_PORT = 8082
-#: Where Asterisk reads the classes, and therefore where the console's media directory
-#: has to be mounted. `musiconhold_console.conf` names a *subdirectory* of this.
+#: The merged platform's port (the console, now serving inside `telno`).
+PLATFORM_PORT = 8080
+#: The old standalone console's ports, retired 2026-12-02. `:8082` served the console,
+#: `:8097` its MOH publisher; nothing may publish either again.
+RETIRED_PORTS = (8082, 8097)
+#: Where Asterisk reads the classes, and therefore where the host's media store has to
+#: be mounted. `musiconhold_console.conf` names a *subdirectory* of this.
 MOH_MOUNT = "/var/lib/asterisk/moh"
-#: The second path the same directory is mounted at: the one the console's generated
-#: config names. A call does not need it, so its absence is a note rather than a failure.
+#: The other path the same directory used to be mounted at, for the old console's
+#: generated config. The platform mounts it nowhere, so this is only a label now.
 CONSOLE_PATH = "/data/media/moh"
+#: The one host directory that holds the audio, bind-mounted into the engine read-only.
+DEFAULT_STORE = "/srv/pbx-moh"
 #: The file Asterisk's class definitions come from, and the two includes whose order is
 #: load-bearing: later definitions win, and FreePBX's generated `[default]` reads the
 #: mount itself rather than a class subdirectory of it.
@@ -108,9 +118,10 @@ FREEPBX_INCLUDE = "musiconhold_additional.conf"
 #: What the include read prints when the file is absent, so "missing" is a finding
 #: rather than an unreadable container.
 MISSING_MARKER = "@@NO-MUSICONHOLD-CONF@@"
-#: The timer that writes the class file and the include back after a recreated volume.
-#: It is installed beside this check on the edge, which is where `unit_state` reads it.
-DEFAULT_TIMER = "pbx-moh-config.timer"
+#: The reconcilers that pinned the retired console's settings, and were retired with it.
+#: They are installed beside this check on the edge, which is where `unit_state` reads them.
+RETIRED_UNITS = ("pbx-moh-config.timer", "console-ami-pin.timer")
+DEFAULT_TIMER = RETIRED_UNITS[0]
 
 
 class Drift(Exception):
@@ -141,8 +152,13 @@ def run(command: list[str], timeout: int = 25) -> str:
 
 
 def ssh_command(pbx: str, command: str, ssh_key: str | None) -> list[str]:
+    # A host whose key is not in this account's known_hosts makes ssh write the
+    # "Permanently added" line to stderr, and run() reads non-empty stderr as a failed
+    # command. Discarding the host file and quietening the level keeps discovery from
+    # looking like a broken host — the same pair `check-pbx-console.py` uses.
     prefix = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
-              "-o", "ConnectTimeout=10"]
+              "-o", "ConnectTimeout=10", "-o", "UserKnownHostsFile=/dev/null",
+              "-o", "LogLevel=ERROR"]
     if ssh_key:
         prefix += ["-i", ssh_key, "-o", "IdentitiesOnly=yes"]
     return [*prefix, f"root@{pbx}", command]
@@ -176,15 +192,42 @@ def container_on(pbx: str, pattern: str, ssh_key: str | None, what: str) -> str:
     return names[0]
 
 
-def console_container(pbx: str, ssh_key: str | None) -> str:
-    """The console, found by the port it publishes."""
-    names = [line.strip() for line in run(ssh_command(
-        pbx, f"docker ps --filter publish={CONSOLE_PORT} --format '{{{{.Names}}}}'",
-        ssh_key)).splitlines() if line.strip()]
-    if len(names) != 1:
-        raise Unreadable(f"{pbx}: expected one container publishing :{CONSOLE_PORT}, "
-                         f"found {names or 'none'}")
-    return names[0]
+def running_containers(host: str, ssh_key: str | None) -> list[tuple[str, dict[str, str]]]:
+    """Every running container's name and environment, in one ssh.
+
+    The platform runs `network_mode: host` and publishes no port, so it can only be found
+    by the environment it carries; asking for all of them in one call keeps that to a
+    single round trip. `docker ps --format` has no network-mode field, and nothing here
+    needs one.
+    """
+    fmt = "{{.Name}}|{{range .Config.Env}}{{.}} {{end}}"
+    raw = run(ssh_command(
+        host, f"docker ps -q | xargs -r docker inspect --format '{fmt}'", ssh_key))
+    found = []
+    for line in raw.splitlines():
+        name, _, envs = line.partition("|")
+        env = {}
+        for pair in envs.split():
+            key, _, value = pair.partition("=")
+            if key:
+                env[key] = value
+        found.append((name.lstrip("/"), env))
+    return found
+
+
+def platform_container(platform_host: str, ssh_key: str | None) -> dict[str, str]:
+    """The merged platform's environment — the successor to the standalone console.
+
+    Found by `PORT=8080` and the manager secret, not by a published port: the platform is
+    host-networked. Since 2026-12-02 it is the only container that holds the AMI
+    credential, so that is what tells it apart from the engine beside it.
+    """
+    matches = [env for _name, env in running_containers(platform_host, ssh_key)
+               if env.get("PORT") == str(PLATFORM_PORT) and env.get("AMI_SECRET")]
+    if len(matches) != 1:
+        raise Unreadable(f"{platform_host}: expected one container serving :{PLATFORM_PORT} "
+                         f"with the AMI credential, found {len(matches)}")
+    return matches[0]
 
 
 def mounts(pbx: str, container: str, ssh_key: str | None) -> list[dict]:
@@ -417,6 +460,27 @@ def count_directories(pbx: str, container: str, directory: str,
         pbx, f"docker exec {shlex.quote(container)} sh -c {shlex.quote(script)}", ssh_key))
 
 
+def retired_publishers(host: str, ssh_key: str | None) -> list[str]:
+    """Anything publishing the standalone console's ports again — the retirement check."""
+    found: list[str] = []
+    for port in RETIRED_PORTS:
+        listed = run(ssh_command(
+            host, f"docker ps --filter publish={port} --format '{{{{.Names}}}}'", ssh_key))
+        found += [f"{line.strip()} on :{port}" for line in listed.splitlines() if line.strip()]
+    return found
+
+
+def count_host_directories(host: str, directory: str,
+                           ssh_key: str | None) -> str:
+    """The COUNT_SCRIPT's output for a directory on the host itself.
+
+    The store is no longer inside a container: `/srv/pbx-moh` is a host path the engine
+    bind-mounts read-only, so counting it means `sh` on the host rather than `docker exec`.
+    """
+    script = COUNT_SCRIPT.replace("@@DIR@@", f'"{directory}"')
+    return run(ssh_command(host, f"sh -c {shlex.quote(script)}", ssh_key))
+
+
 def class_name(path: str) -> str:
     """`/var/lib/asterisk/moh/jazz` -> `jazz`; a trailing slash is not part of the name."""
     return path.rstrip("/").rsplit("/", 1)[-1]
@@ -425,16 +489,22 @@ def class_name(path: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Check that the console's music on hold still plays in Asterisk.")
-    parser.add_argument("--pbx", default="192.168.1.52")
-    # The publisher (`asterisk-console`, :8097) can run on a different host from FreePBX;
-    # the mounts inside FreePBX and the Asterisk CLI stay on `--pbx`.
-    parser.add_argument("--console-host", default=None,
-                        help="host running the console/MOH publisher (default: the PBX host)")
+    # The engine, the media store and the Asterisk CLI all live on the platform's host;
+    # `--pbx` is kept for the callers that still pass it and is not consulted.
+    parser.add_argument("--pbx", default="192.168.1.53", help=argparse.SUPPRESS)
+    parser.add_argument("--console-host", default="192.168.1.53",
+                        help="host running the merged platform and its engine "
+                             "(default %(default)s)")
+    parser.add_argument("--engine", default="telno-engine",
+                        help="the engine container the platform drives, when it does not "
+                             "name one itself (default %(default)s)")
+    parser.add_argument("--store", default=DEFAULT_STORE, metavar="PATH",
+                        help="the host's music-on-hold media directory (default %(default)s)")
     parser.add_argument("--ssh-key")
     parser.add_argument("--prom", metavar="PATH", help="write a Prometheus textfile here")
     parser.add_argument("--config-timer", default=DEFAULT_TIMER, metavar="UNIT",
-                        help="the reconciler timer to assert on this host (default "
-                             "%(default)s); pass '' off the edge, where it is not installed")
+                        help="a retired reconciler to assert stays off on this host "
+                             "(default %(default)s); pass '' to skip")
     args = parser.parse_args(argv)
     console_host = args.console_host or args.pbx
 
@@ -457,16 +527,14 @@ def main(argv: list[str] | None = None) -> int:
     failures: list[str] = []
 
     try:
-        console = console_container(console_host, args.ssh_key)
-        # An adoption deployment names the engine it drives, and that engine is the
-        # switch whose classes are played: a plain Asterisk beside the console, not
-        # FreePBX. Reading FreePBX here would audit a switch the estate has stopped.
-        adopted = engine_adopted(console_host, console, args.ssh_key)
-        switch_host = console_host if adopted else args.pbx
-        freepbx = (container_on(switch_host, f"^{adopted}$", args.ssh_key, "engine") if adopted
-                   else container_on(args.pbx, "^freepbx-", args.ssh_key, "FreePBX"))
+        platform = platform_container(console_host, args.ssh_key)
+        # The platform names the engine it drives, and that engine is the switch whose
+        # classes are played: a plain Asterisk beside the platform, not FreePBX. Reading
+        # FreePBX here would audit a switch the estate has stopped.
+        engine = (platform.get("ENGINE_CONTAINER") or args.engine).strip()
+        switch_host = console_host
+        freepbx = container_on(switch_host, f"^{engine}$", args.ssh_key, "engine")
         moh_mounts = mounts(switch_host, freepbx, args.ssh_key)
-        console_mounts = mounts(console_host, console, args.ssh_key)
         classes = parse_classes(run(ssh_command(
             switch_host, f"docker exec {shlex.quote(freepbx)} asterisk -rx 'moh show classes'",
             args.ssh_key)))
@@ -475,39 +543,42 @@ def main(argv: list[str] | None = None) -> int:
             args.ssh_key)))
         in_asterisk = parse_counts(count_directories(switch_host, freepbx, MOH_MOUNT,
                                                      args.ssh_key))
-        publish_text = count_directories(console_host, console, "", args.ssh_key)
+        store_text = count_host_directories(switch_host, args.store, args.ssh_key)
         included = read_includes(switch_host, freepbx, args.ssh_key)
     except Unreadable as error:
         print(f"FAIL  {error}", file=sys.stderr)
         publish(False)
         return 2
 
-    if adopted:
-        print(f"PASS  {'adopted engine':24} {adopted} on {switch_host} "
-              "(the console drives it, not FreePBX)")
+    print(f"PASS  {'engine':24} {freepbx} on {switch_host} "
+          "(the platform drives it, not FreePBX)")
 
-    # 1. The mount Asterisk reads, and the second path the console's config names.
+    # 1. The mount Asterisk reads, and that its source is the host store.
     mounted = mount_at(moh_mounts, MOH_MOUNT)
+    source = (mounted or {}).get("Source", "")
     if mounted is None:
         message = (f"{freepbx}: nothing is mounted at {MOH_MOUNT} — Asterisk reads the "
-                   "image's stock files there, so the console's classes are not on this "
+                   "image's stock files there, so the store's classes are not on this "
                    "host and every call on hold plays silence")
         failures.append(message)
         fail("mount", message)
         print(f"FAIL  {'mount':24} nothing at {MOH_MOUNT}")
     else:
-        print(f"PASS  {'mount':24} {mounted.get('Source', '?')} at {MOH_MOUNT}")
+        print(f"PASS  {'mount':24} {source or '?'} at {MOH_MOUNT}")
+        if source.rstrip("/") != args.store.rstrip("/"):
+            message = (f"{MOH_MOUNT} is mounted from {source or 'nowhere'}, not from the "
+                       f"store this check reads ({args.store}) — the audio Asterisk plays "
+                       "is a different directory from the one counted here")
+            failures.append(message)
+            fail("mount_source", message)
+            print(f"FAIL  {'mount source':24} {source or '?'} is not {args.store}")
         if mounted.get("RW"):
             message = (f"{MOH_MOUNT} is mounted read-write inside {freepbx}; Asterisk only "
-                       "reads it and the console owns the audio, so a write through this "
-                       "mount edits the console's store — ro is the intended shape")
+                       "reads it and the host directory owns the audio, so a write through "
+                       "this mount edits the store — ro is the intended shape")
             failures.append(message)
             fail("mount_rw", message)
             print(f"FAIL  {'mount_ro':24} {MOH_MOUNT} is mounted read-write")
-    if mount_at(moh_mounts, CONSOLE_PATH) is None:
-        note("console_path", f"{freepbx} does not mount the media directory at "
-                             f"{CONSOLE_PATH}; Asterisk reads {MOH_MOUNT} so calls are "
-                             "unaffected, but the console-generated path is only a directory")
 
     # 1b. The include that defines the classes, in the order that lets it win.
     problem = include_problem(included)
@@ -557,81 +628,85 @@ def main(argv: list[str] | None = None) -> int:
         count = in_asterisk.get(directory, 0)
         print(f"PASS  {moh_class.name:24} {count} file(s) at {directory}")
 
-    # 3. What the console calls published has a class to play it.
-    publish_dir = parse_dir(publish_text) or CONSOLE_PATH
-    published = {class_name(path): count for path, count in parse_counts(publish_text).items()}
-    console_mount = mount_covering(console_mounts, publish_dir)
-    if console_mount is None:
-        message = (f"{console}: {publish_dir} is not inside any volume of the console, so "
-                   "the classes it publishes live only inside this container's filesystem "
-                   "and a recreate loses them")
+    # 3. The store on the host: the audio Asterisk reads, counted where it is written.
+    store_dir = parse_dir(store_text) or args.store
+    published: dict[str, int] = {}
+    if not parse_dir(store_text):
+        message = (f"{console_host}:{store_dir} is not a directory on the host — the engine "
+                   "mounts a path the host does not have, so every class plays silence and "
+                   "the mount itself would be empty")
         failures.append(message)
-        fail("console_store", message)
-        print(f"FAIL  {'console store':24} {publish_dir} is on no volume of {console}")
+        fail("store", message)
+        print(f"FAIL  {'media store':24} {store_dir} is not on {console_host}")
     else:
-        print(f"PASS  {'console store':24} {publish_dir} is inside "
-              f"{console_mount.get('Destination', '?')} "
-              f"({console_mount.get('Source', '?')})")
+        published = {class_name(path): count for path, count in parse_counts(store_text).items()}
+        print(f"PASS  {'media store':24} {len(published)} class dir(s) at {store_dir}")
 
     known = {moh_class.name for moh_class in classes}
     with_audio = {name for name, count in published.items() if count > 0}
-    for name in sorted(with_audio - known):
-        message = (f"{name}: {published[name]} file(s) in the console's publish directory "
-                   f"({publish_dir}/{name}) and no Asterisk class — a published class "
-                   "nothing plays is silence on hold")
+    for name in sorted(set(published) - known):
+        message = (f"{name}: {published[name]} file(s) in the store ({store_dir}/{name}) and "
+                   "no Asterisk class — audio nothing plays is silence on hold")
         failures.append(message)
-        fail("console_class", message)
-        print(f"FAIL  {name:24} published in the console, no Asterisk class")
+        fail("store_class", message)
+        print(f"FAIL  {name:24} in the store, no Asterisk class")
     for name in sorted((known & set(published)) - with_audio):
-        message = (f"{name}: Asterisk has the class and the console's publish directory "
-                   f"({publish_dir}/{name}) holds no readable audio")
+        message = (f"{name}: Asterisk has the class and the store ({store_dir}/{name}) holds "
+                   "no readable audio")
         failures.append(message)
-        fail("console_audio", message)
-        print(f"FAIL  {name:24} no audio in the console's store")
-    if with_audio and not (with_audio - known):
-        print(f"PASS  {'console publish':24} {len(with_audio)} class(es) from {publish_dir}")
+        fail("store_audio", message)
+        print(f"FAIL  {name:24} no audio in the store")
+    if with_audio and not (set(published) - known):
+        print(f"PASS  {'store audio':24} {len(with_audio)} class(es) from {store_dir}")
 
-    # 4. The reconciler that owns the two config files is itself on a schedule. Read here
-    # rather than over ssh because it is installed on the host this check runs on — the
-    # edge — and a job nobody reads is the same silence one layer out.
-    if args.config_timer:
-        if not HAVE_TELEMETRY or unit_state is None:
-            print(f"NOTE  {'MOH config timer':24} needs estate_check.py beside this file")
+    # 4. The retirement holds: the old console's ports stay closed and its reconcilers
+    # stay off. A unit re-enabled "to fix the music" resurrects the console that was
+    # merged into the platform on 2026-12-02.
+    try:
+        alive = retired_publishers(console_host, args.ssh_key)
+        if alive:
+            message = (f"{alive[0]} — the standalone console and its MOH publisher were "
+                        "merged into the platform on 2026-12-02, so nothing should publish "
+                        "either port")
+            failures.append(message)
+            fail("retired_ports", message)
+            print(f"FAIL  {'retired ports':24} {alive[0]}")
         else:
+            print(f"PASS  {'retired ports':24} nothing publishes "
+                  f"{', '.join(f':{p}' for p in RETIRED_PORTS)}")
+    except Unreadable as error:
+        note("retired_ports", str(error))
+        print(f"NOTE  {'retired ports':24} unreadable")
+
+    # Read here rather than over ssh: the reconcilers are installed on the host this check
+    # runs on — the edge — and a job nobody reads is the same silence one layer out.
+    units = list(RETIRED_UNITS)
+    if args.config_timer and args.config_timer not in units:
+        units.insert(0, args.config_timer)
+    if args.config_timer and (not HAVE_TELEMETRY or unit_state is None):
+        print(f"NOTE  {'retired units':24} needs estate_check.py beside this file")
+    elif args.config_timer:
+        resurrected: list[str] = []
+        for unit in units:
             try:
-                timer = unit_state(args.config_timer)
-                last = unit_state(args.config_timer.removesuffix(".timer") + ".service")
+                state = unit_state(unit)
             except RuntimeError as error:
-                print(f"FAIL  {error}", file=sys.stderr)
-                publish(False)
-                return 2
-            problems = []
-            if timer.load != "loaded" or timer.enabled != "enabled":
-                problems.append(
-                    f"{args.config_timer} is not enabled (LoadState={timer.load or 'unreadable'}, "
-                    f"UnitFileState={timer.enabled or 'none'}) — a recreated volume would "
-                    "keep playing silence until somebody ran the repair by hand")
-            elif timer.active != "active":
-                problems.append(f"{args.config_timer} is enabled but not active "
-                                f"(ActiveState={timer.active}) — the schedule exists and "
-                                "nothing is firing it")
-            if last.exited_at is None:
-                problems.append(f"{last.name} has never run since it was enabled — the "
-                                "timer is installed and has not fired once")
-            elif not last.last_run_ok:
-                problems.append(f"{last.name}'s last run was not clean (Result={last.result}, "
-                                f"ExecMainStatus={last.exit_status})")
-            elif time.time() - last.exited_at > 2 * 60 * 60:
-                when = time.strftime("%Y-%m-%d %H:%M", time.localtime(last.exited_at))
-                problems.append(f"{last.name} last ran at {when}, over two hours ago — it is "
-                                "scheduled every ten minutes, so the timer has stopped")
-            if problems:
-                failures += problems
-                for problem in problems:
-                    fail("config_timer", problem)
-                print(f"FAIL  {'MOH config timer':24} {problems[0]}")
-            else:
-                print(f"PASS  {'MOH config timer':24} {args.config_timer} enabled and firing")
+                note("retired_units", str(error))
+                break
+            # A retired unit file stays on disk (LoadState=loaded) with UnitFileState=disabled;
+            # what must not come back is a schedule: enabled, or running.
+            if state.enabled == "enabled" or state.active in ("active", "activating"):
+                resurrected.append(f"{unit} (UnitFileState={state.enabled or 'none'}, "
+                                   f"ActiveState={state.active or 'unknown'})")
+        if resurrected:
+            message = ("retired reconciler(s) enabled again: " + "; ".join(resurrected) +
+                       " — they pin settings for the console that was merged into the "
+                       "platform on 2026-12-02")
+            failures.append(message)
+            fail("retired_units", message)
+            print(f"FAIL  {'retired units':24} {resurrected[0]}")
+        else:
+            print(f"PASS  {'retired units':24} {len(units)} reconciler(s) stay off")
 
     for failure in failures:
         print(f"      {failure}")

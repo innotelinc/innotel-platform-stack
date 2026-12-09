@@ -98,6 +98,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import json
+import os
 import re
 import shlex
 import shutil
@@ -117,8 +118,10 @@ CHECK = "sso_redirects"
 
 AUTH = "https://auth.innotel.us"
 API = AUTH + "/api/v3"
-NPM_DB = "cerulean-npm-db"
-NPM_CONTAINER = "cerulean-npm"
+#: NPM's API, read instead of its database since the 2026-12-08 move to `npm-edge` on the
+#: edge host: that database is no longer visible to the Docker CLI inside `proxy`, and
+#: `docker exec cerulean-npm-db` had been answering "no such container" ever since.
+DEFAULT_NPM_API = os.environ.get("NPM_API", "http://192.168.1.54:81")
 
 #: How to reach the Docker CLI, when it has to be said. Empty means "work it out":
 #: this runs both inside the `proxy` container (where `docker` is the CLI) and on the
@@ -197,34 +200,88 @@ def api(token: str, path: str) -> dict:
         return json.loads(response.read().decode())
 
 
-def npm_hosts() -> dict[str, dict]:
-    """domain -> {id, forward_host, forward_port} straight from NPM's DB.
+def npm_token(api: str) -> str:
+    """An NPM API token from the credential the estate's other NPM checks already use.
 
-    The API needs credentials this check should not depend on; the DB row is the
-    same fact and is what the edge actually generates its config from.
+    `NPM_ADMIN_EMAIL`/`NPM_ADMIN_PASSWORD` are in `/etc/innotel/estate-checks.env` for
+    `check-npm-config-drift.py`; this check reads the same pair rather than a second
+    secret. A missing credential is exit 2, never a pass.
     """
-    sql = ("select id, domain_names, forward_scheme, forward_host, forward_port "
-           "from proxy_host where enabled=1")
-    result = docker("exec", "-i", NPM_DB, "sh", "-c",
-                    'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" npm -N -B', stdin=sql)
-    rows: dict[str, dict] = {}
-    for line in result.stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) < 5:
+    email = os.environ.get("NPM_ADMIN_EMAIL", "")
+    secret = os.environ.get("NPM_ADMIN_PASSWORD", "")
+    if not email or not secret:
+        raise CouldNotRun("NPM_ADMIN_EMAIL/NPM_ADMIN_PASSWORD are not set, so NPM's "
+                          "hosts cannot be read")
+    request = urllib.request.Request(
+        api.rstrip("/") + "/api/tokens",
+        data=json.dumps({"identity": email, "secret": secret}).encode(),
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            reply = json.loads(response.read().decode())
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
+        raise CouldNotRun(f"NPM did not issue a token at {api}: {error}") from error
+    token = (reply or {}).get("token") if isinstance(reply, dict) else None
+    if not token:
+        raise CouldNotRun("NPM refused the credential")
+    return str(token)
+
+
+def npm_hosts(api: str) -> dict[str, dict]:
+    """domain -> {id, scheme, host, port} for NPM's enabled proxy hosts, from its API.
+
+    This read NPM's database with `docker exec cerulean-npm-db` until 2026-12-08, when NPM
+    moved to `npm-edge`/`npm-edge-db` on the edge host — outside the Docker daemon the
+    `proxy` container can see. The exec then found no database at all, so the whole audit
+    exited 2 and reported nothing; the API is the same fact without that visibility.
+    """
+    token = npm_token(api)
+    request = urllib.request.Request(api.rstrip("/") + "/api/nginx/proxy-hosts")
+    request.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            rows = json.loads(response.read().decode())
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
+        raise CouldNotRun(f"could not list NPM proxy hosts at {api}: {error}") from error
+    if not isinstance(rows, list) or not rows:
+        raise CouldNotRun(f"NPM returned no proxy hosts at {api}")
+    hosts: dict[str, dict] = {}
+    for row in rows:
+        if not row.get("enabled"):
             continue
-        pid, names, scheme, host, port = parts[:5]
-        try:
-            domains = json.loads(names)
-        except json.JSONDecodeError:
-            continue
-        for domain in domains:
-            rows[domain.lower()] = {
-                "id": int(pid), "scheme": scheme, "host": host, "port": port,
+        for domain in row.get("domain_names") or []:
+            hosts[str(domain).lower()] = {
+                "id": row.get("id"),
+                "scheme": row.get("forward_scheme"),
+                "host": row.get("forward_host"),
+                "port": row.get("forward_port"),
             }
-    if not rows:
-        detail = result.stderr.strip()[:200]
-        raise CouldNotRun(f"could not read NPM proxy hosts from {NPM_DB}: {detail}")
-    return rows
+    # A redirection host is NPM serving the name too: `t54w.telno.services` and its
+    # siblings are 301s to the platform's own device pages, and reading only proxy hosts
+    # called six live registrations dead. They have no upstream, so the row carries none.
+    redirects = _npm_list(api, token, "/api/nginx/redirection-hosts")
+    for row in redirects:
+        if not row.get("enabled"):
+            continue
+        for domain in row.get("domain_names") or []:
+            hosts.setdefault(str(domain).lower(), {
+                "id": row.get("id"), "scheme": None, "host": None, "port": None,
+            })
+    if not hosts:
+        raise CouldNotRun(f"NPM has no enabled proxy hosts at {api}")
+    return hosts
+
+
+def _npm_list(api: str, token: str, path: str) -> list[dict]:
+    """One NPM host list. A missing kind is empty, not an unreadable estate."""
+    request = urllib.request.Request(api.rstrip("/") + path)
+    request.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            rows = json.loads(response.read().decode())
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return []
+    return rows if isinstance(rows, list) else []
 
 
 def resolves(host: str) -> bool:
@@ -394,6 +451,9 @@ def main() -> int:
                         help="read the provider at this container's own address "
                              "(http://<ip>:9000) instead of through the edge, which answers "
                              "504 under load and makes every registration look unreadable")
+    parser.add_argument("--npm-api", default=DEFAULT_NPM_API, metavar="URL",
+                        help="NPM's API base (default: %(default)s); the hosts this audit "
+                             "compares against")
     parser.add_argument("--timeout", type=int, default=15, help="seconds per request")
     parser.add_argument("--deadline", type=int, default=0,
                         help="seconds for the hostname sweep; unprobed names are reported "
@@ -424,7 +484,7 @@ def main() -> int:
     try:
         token = authentik_token()
         providers = api(token, "/providers/oauth2/?page_size=200")["results"]
-        hosts = npm_hosts()
+        hosts = npm_hosts(args.npm_api)
     except (CouldNotRun, urllib.error.URLError, TimeoutError, OSError) as error:
         print(f"check-sso-redirects: {error} — the audit cannot be made", file=sys.stderr)
         emit(None, ran=False)
@@ -481,8 +541,25 @@ def main() -> int:
                 verdict, detail = address_verdict(uri, timeout=args.timeout)
                 record(verdict, uri, detail)
                 continue
+            if urllib.parse.urlparse(uri).scheme not in ("http", "https"):
+                # An app's own scheme (`scif://auth`) is handled by the app on the
+                # person's device. No proxy can serve it and no name rule applies.
+                record("NOTE", uri, f"{urllib.parse.urlparse(uri).scheme}:// is the app's "
+                                    "own scheme — no name to outlive and nothing to probe")
+                continue
             if host not in hosts:
-                record("FAIL", uri, f"{host} has no enabled NPM proxy host — the registration outlived the name")
+                # No NPM row serves the name. That is only a dead registration when
+                # nothing answers either: `cpk.lab.innotel.us` is a live panel behind a
+                # different door, and calling it dead would invite deleting a working
+                # sign-in. What answered is reported so a reader can judge.
+                status, _headers, _body = fetch(f"https://{host}/", timeout=args.timeout)
+                if status:
+                    record("WARN", uri, f"{host} has no NPM host, but something answers "
+                                        f"https://{host}/ with {status} — served by another "
+                                        "door, worth confirming")
+                else:
+                    record("FAIL", uri, f"{host} has no NPM host and nothing answers — "
+                                        "the registration outlived the name")
                 continue
             if not resolves(host):
                 record("FAIL", uri, f"{host} does not resolve")
