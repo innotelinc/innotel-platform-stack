@@ -1,0 +1,93 @@
+{
+  "defaults": {
+    "timeout": 90,
+    "silence": "20m",
+    "repeat_after": 14400
+  },
+  "alerts": {
+    "EstateCheckAbsent": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl start estate-checks.service; systemctl restart estate-checks.timer'"
+      ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl is-active estate-checks.timer'",
+      "silence": "30m"
+    },
+    "EstateCheckNotRunning": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl start estate-checks.service; systemctl restart estate-checks.timer'"
+      ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl is-active estate-checks.timer'",
+      "silence": "30m"
+    },
+    "EstateCheckStale": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl start estate-checks.service; systemctl restart estate-checks.timer'"
+      ],
+      "silence": "30m"
+    },
+    "EstateCheckCouldNotRun": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl start estate-checks.service; systemctl restart estate-checks.timer'"
+      ],
+      "silence": "30m"
+    },
+    "EstateCheckNotPinned": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl start estate-checks.service'"
+      ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl is-active estate-checks.timer'",
+      "silence": "1h"
+    },
+    "EstateCheckFailing": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl start estate-checks.service'"
+      ],
+      "silence": "30m"
+    },
+    "ApiUnavailable": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker restart signara-api-1'"
+      ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker inspect -f \"{{.State.Running}}\" signara-api-1 | grep -q true'",
+      "silence": "10m"
+    },
+    "QueueStalled": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker restart signara-api-1'"
+      ],
+      "silence": "20m"
+    },
+    "SignaraDnsProbeUnavailable": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker restart signara-dns-probe-1'"
+      ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker inspect -f \"{{.State.Running}}\" signara-dns-probe-1 | grep -q true'",
+      "silence": "15m"
+    },
+    "BackupJobFailed": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker restart signara-backup-1'"
+      ],
+      "silence": "2h"
+    },
+    "BackupStale": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker restart signara-backup-1'"
+      ],
+      "silence": "2h"
+    },
+    "EstateMediaAppSolverKillingItself": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.56 'docker restart flaresolverr'"
+      ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.56 'docker inspect -f \"{{.State.Running}}\" flaresolverr | grep -q true'",
+      "silence": "1h"
+    },
+    "EstateMediaAppConfigEmpty": {
+      "fix": [
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.56 'docker restart {service}'"
+      ],
+      "silence": "30m"
+    }
+  }
+}

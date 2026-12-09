@@ -253,12 +253,10 @@ EXPECTED: dict[str, dict[str, str]] = {
         "genesis": "192.168.1.66",
         "haproxy": "192.168.1.126",
         "magnate": "192.168.1.57",
-        "rizzaura": "192.168.1.62",
         # `sage` (`.94`) moved here from `i2` on 2026-11-21. It listens on 443 inside the
         # container, but `.94` did not answer from the edge at the time of the move, so
         # `sage.innotel.tech` is a dead door until its NIC is routed from this host — a
         # separate finding from this table's.
-        "sage": "192.168.1.94",
         # `onyx` is imported here and **STOPPED**: it mounts the USB block device
         # (`main-pool-usb`, `/dev/sdc`) and must not run detached from it. It used to be an
         # `i2` row; `i2` is up and running on 2026-11-16 (owner) (§19), so this copy is the only one
@@ -292,6 +290,11 @@ EXPECTED: dict[str, dict[str, str]] = {
         # with the address the day something is placed there.
     },
     "i4": {
+        # moved here and re-read by the remediator pass on 2026-12-09:
+        # the container is where it runs, not where it once did.
+        "rizzaura": "192.168.1.62",
+        "sage": "192.168.1.94",
+        "atheniq": "192.168.1.59",
         # Created 2026-11-15: the Tix database left host Docker for a capped container
         # (1 GiB hard, `swap=0`), which is what made its memory a number instead of an
         # absence. It answers `.68:5432` and `ontrak-tix-db-1` on the host is stopped with
@@ -332,7 +335,6 @@ EXPECTED: dict[str, dict[str, str]] = {
     # unchanged — each is pinned in its own netplan — so only the host key moved, the
     # same shape as `atheniq` and `mail` before them.
     "i5": {
-        "atheniq": "192.168.1.59",
         "atlas": "192.168.1.90",
         # `coolify` (`.85`) is here rather than `i3` since 2026-11-29: the panel moved
         # again, and filed under `i3` it reported `not present` while the panel served the

@@ -85,7 +85,7 @@ CHECK = "mail_auth"
 #: `ns1/ns2.innotel.us`. Explicitly not the resolver (which may serve a
 #: cached, older copy) and not the BIND on `www` (a second copy of the zone the LAN
 #: reads, authoritative only for the nameservers themselves).
-AUTHORITATIVE = "192.168.1.71"
+AUTHORITATIVE = "192.168.1.74"
 
 #: What each mail domain must serve. The DKIM selectors are the ones Stalwart is
 #: **signing with now** (`stage: active` in `x:DkimSignature/get`, read 2026-10-29); a

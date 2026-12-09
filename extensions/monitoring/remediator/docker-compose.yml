@@ -1,0 +1,29 @@
+# Estate alert remediator — runs on i1 (192.168.1.51), the host that can reach
+# every other one. `network_mode: host` so a webhook from Alertmanager (i5) and
+# the SMTP relay (i15) need no port publishing, and so `ssh` sees the LAN as
+# the host does.
+services:
+  remediator:
+    build: .
+    image: estate-remediator:local
+    container_name: estate-remediator
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      ALERTMANAGER_URL: http://192.168.1.44:9093
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-admin@innotel.us}
+      # The name, not the address: Python verifies the relay's certificate
+      # against this host, and the certificate names mail.innotel.us.
+      SMTP_HOST: ${SMTP_HOST:-mail.innotel.us}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-alertmanager@innotel.us}
+      SMTP_FROM: ${SMTP_FROM:-Estate Alerts <alertmanager@innotel.us>}
+      SMTP_HELLO: ${SMTP_HELLO:-innotel.us}
+      SMTP_TLS_SERVERNAME: ${SMTP_TLS_SERVERNAME:-mail.innotel.us}
+      SMTP_PASS_FILE: /run/secrets/smtp_password
+      REMEDIATOR_PORT: "9099"
+    volumes:
+      # The jump host's keys are what every fix uses; mount read-only.
+      - /root/.ssh:/root/.ssh:ro
+      - /etc/estate-remediator/smtp_password:/run/secrets/smtp_password:ro
+      - ./actions.json:/etc/remediator/actions.json:ro
