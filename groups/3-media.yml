@@ -751,7 +751,7 @@ services:
   authentik-ldap:   # from monarch
     <<: *common-keys
     container_name: authentik-ldap
-    image: ghcr.io/goauthentik/ldap:2026.8.6
+    image: ghcr.io/goauthentik/ldap:2026.11.0
     environment:
       # The public door: NPM terminates TLS for auth.innotel.us on 443 and fronts
       # the core on :9000. Pinning the name to the edge keeps the outpost off a
@@ -762,7 +762,7 @@ services:
       AUTHENTIK_INSECURE: "false"
       AUTHENTIK_TOKEN: ${AUTHENTIK_LDAP_TOKEN:-ak-ldap-outpost-2026}
     extra_hosts:
-      - "${AUTHENTIK_LDAP_AUTHORITY:-auth.innotel.us}:${AUTHENTIK_LDAP_AUTHORITY_IP:-192.168.1.71}"
+      - "${AUTHENTIK_LDAP_AUTHORITY:-auth.innotel.us}:${AUTHENTIK_LDAP_AUTHORITY_IP:-192.168.1.54}"
     depends_on:
       - jellyfin
 
