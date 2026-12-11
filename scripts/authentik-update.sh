@@ -42,7 +42,8 @@
 # Environment (/etc/innotel/authentik-update.env):
 #   AUTHENTIK_INSTANCE        incus instance                     (default auth)
 #   AUTHENTIK_COMPOSE_DIR     project directory inside it       (default /opt/auth)
-#   AUTHENTIK_HEALTH_URL      readiness endpoint                (default http://192.168.1.127:9000/-/health/ready/)
+#   AUTHENTIK_HEALTH_URL      readiness endpoint, overriding the address
+#                             resolved from the instance       (default http://<instance>:9000/-/health/ready/)
 #   AUTHENTIK_UPGRADE_TIMEOUT seconds to wait for it to settle  (default 900;
 #                             two migrations on a 45 MB database plus the server
 #                             start, measured at ~4 minutes for 2026.11.0)
@@ -65,7 +66,7 @@ set -uo pipefail
 
 INSTANCE=${AUTHENTIK_INSTANCE:-auth}
 COMPOSE_DIR=${AUTHENTIK_COMPOSE_DIR:-/opt/auth}
-HEALTH=${AUTHENTIK_HEALTH_URL:-http://192.168.1.127:9000/-/health/ready/}
+HEALTH=${AUTHENTIK_HEALTH_URL:-}
 TIMEOUT=${AUTHENTIK_UPGRADE_TIMEOUT:-900}
 BACKUP_DIR=${AUTHENTIK_BACKUP_DIR:-/var/lib/authentik-update/backups}
 LOG=${AUTHENTIK_UPDATE_LOG:-/var/log/authentik-update.log}
@@ -119,6 +120,20 @@ running() {
     sed 's/.*://' | sort -u
 }
 
+# The address is asked for rather than written down: the instance gets a fresh
+# DHCP lease when it is rebuilt, and a pinned address that has moved would fail
+# the readiness check on a perfectly healthy upgrade and roll every release back.
+health_url() {
+  local addr
+  if [ -n "$HEALTH" ]; then printf '%s' "$HEALTH"; return 0; fi
+  # CSV quotes the whole multi-line address list, so the quotes come off before
+  # the first line is taken: `"192.168.1.127 (eth0)` is what incus prints for a
+  # container with more than one address.
+  addr=$(incus list "$INSTANCE" -c 4 --format csv 2>/dev/null | tr -d '"' | head -1 | cut -d' ' -f1)
+  [ -n "$addr" ] || return 1
+  printf 'http://%s:9000/-/health/ready/' "$addr"
+}
+
 worker() {
   local id
   id=$(compose ps -q authentik-worker 2>/dev/null | head -1)
@@ -130,9 +145,10 @@ worker() {
 # A server that answers while its worker is still migrating does not process
 # outpost connections, which is the failure this gate is for.
 settled() {
-  local deadline=$((SECONDS + TIMEOUT)) state
+  local deadline=$((SECONDS + TIMEOUT)) state url
+  url=$(health_url) || url=
   while [ "$SECONDS" -lt "$deadline" ]; do
-    if curl -fsS -o /dev/null --max-time 5 "$HEALTH"; then
+    if [ -n "$url" ] && curl -fsS -o /dev/null --max-time 5 "$url"; then
       state=$(worker)
       case $state in healthy | running) return 0 ;; esac
     fi
