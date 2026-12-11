@@ -151,7 +151,8 @@ backup_compose() {
 }
 
 backup_db() { # release tag
-  local dump=$BACKUP_DIR/authentik-$1-$(date -u +%Y%m%dT%H%M%SZ).dump
+  local dump
+  dump=$BACKUP_DIR/authentik-$1-$(date -u +%Y%m%dT%H%M%SZ).dump
   if compose exec -T authentik-postgres pg_dump -U authentik authentik >"$dump" 2>>"$LOG" &&
     [ -s "$dump" ]; then
     log "database dump: $dump ($(du -h "$dump" | cut -f1))"
@@ -159,7 +160,8 @@ backup_db() { # release tag
     rm -f "$dump"
     die 1 "the database dump failed; refusing to upgrade"
   fi
-  ls -1t "$BACKUP_DIR"/authentik-*.dump 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
+  find "$BACKUP_DIR" -maxdepth 1 -name 'authentik-*.dump' -printf '%T@ %p\n' 2>/dev/null |
+    sort -rn | tail -n +$((KEEP + 1)) | cut -d' ' -f2- | xargs -r rm -f
 }
 
 set_tags() { # release tag
