@@ -1,0 +1,14 @@
+[Unit]
+Description=Weekly check for a new Authentik release
+
+[Timer]
+# Sunday morning, ahead of monarch-update (05:00): an outpost this run moves with
+# the server is settled before the media stack is checked that morning, and a
+# release that lands mid-week is picked up within a week rather than at the next
+# friendly reminder.
+OnCalendar=Sun *-*-* 04:40:00
+RandomizedDelaySec=1800
+Persistent=true
+
+[Install]
+WantedBy=timers.target

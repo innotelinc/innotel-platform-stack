@@ -1,0 +1,19 @@
+[Unit]
+Description=Upgrade Authentik on the auth instance to the newest published release
+# The identity provider is what every other platform authenticates through, and
+# nothing on the estate upgraded it: watchtower only touches monarch's untagged
+# images and monarch-update manages the media services, so server and worker sat
+# three releases behind until it was moved by hand (2026-12-11). The script dumps
+# the database, moves server and worker with the LDAP outpost, and rolls back when
+# they do not settle.
+Documentation=file:///usr/local/sbin/authentik-update
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/authentik-update
+Nice=10
+IOSchedulingClass=idle
+# A pull, two migrations on a 45 MB database, then the readiness wait.
+TimeoutStartSec=3600
