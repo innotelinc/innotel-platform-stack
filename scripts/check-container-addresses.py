@@ -256,10 +256,13 @@ EXPECTED: dict[str, dict[str, str]] = {
         "genesis": "192.168.1.66",
         "haproxy": "192.168.1.126",
         "magnate": "192.168.1.57",
-        # `sage` (`.94`) moved here from `i2` on 2026-11-21. It listens on 443 inside the
-        # container, but `.94` did not answer from the edge at the time of the move, so
-        # `sage.innotel.tech` is a dead door until its NIC is routed from this host — a
-        # separate finding from this table's.
+        # `sage` (`.94`) moved here from `i2` on 2026-11-21, and the 2026-11-29 re-read at
+        # the top of this block names it here. A later edit left the row under `i4`, where
+        # it reported `i4 sage: not present` about a container that was running here all
+        # along — the false alarm the `onyx` note below describes. Its public door moved to
+        # the Coolify host (`.85:8791`, plain HTTP) on 2026-12-12, so
+        # `edge-vhost-targets.tsv` names a published port; this row is the container.
+        "sage": "192.168.1.94",
         # `onyx` is imported here and **STOPPED**: it mounts the USB block device
         # (`main-pool-usb`, `/dev/sdc`) and must not run detached from it. It used to be an
         # `i2` row; `i2` is up and running on 2026-11-16 (owner) (§19), so this copy is the only one
@@ -296,13 +299,6 @@ EXPECTED: dict[str, dict[str, str]] = {
         # moved here and re-read by the remediator pass on 2026-12-09:
         # the container is where it runs, not where it once did.
         "rizzaura": "192.168.1.62",
-        # `sage` still runs here; its public door does not. On 2026-12-12
-        # `sage.innotel.tech` was moved to the Coolify host (`.85:8791`, plain HTTP,
-        # TLS ended by the edge), so `edge-vhost-targets.tsv` now names a published
-        # port and not this container. The row stays the container's own address —
-        # changing it would report `not present` on every run and free an address
-        # that something still answers on.
-        "sage": "192.168.1.94",
         "atheniq": "192.168.1.59",
         # Created 2026-11-15: the Tix database left host Docker for a capped container
         # (1 GiB hard, `swap=0`), which is what made its memory a number instead of an
