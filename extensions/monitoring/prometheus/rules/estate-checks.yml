@@ -180,6 +180,12 @@ groups:
           or label_replace(absent(innotel_estate_check_last_run_timestamp{check="atheniq_doors"}), "check", "atheniq_doors", "check", ".*")
             or label_replace(absent(innotel_estate_check_last_run_timestamp{check="installed_checks"}), "check", "installed_checks", "check", ".*")
             or label_replace(absent(innotel_estate_check_last_run_timestamp{check="unit_drift"}), "check", "unit_drift", "check", ".*")
+          # The two files the authentik rollback depends on (2026-12-12): the updater
+          # installed on i2 and the runbook beside its dumps, against `scripts/`. The copy
+          # that runs is the host's, so a hand edit there leaves the repository describing
+          # another file — and the rollback is the one procedure that cannot be rehearsed
+          # before it is needed, so a check that stops reporting must not be the silence.
+            or label_replace(absent(innotel_estate_check_last_run_timestamp{check="authentik_update_drift"}), "check", "authentik_update_drift", "check", ".*")
           # The age of the vault's credentials (2026-11-17): every other check
           # asks whether a credential works, and one that is never rotated works
           # exactly like one rotated yesterday.

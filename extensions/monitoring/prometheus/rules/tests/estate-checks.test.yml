@@ -99,6 +99,8 @@ tests:
         values: '0x60'
       - series: 'innotel_estate_check_last_run_timestamp{check="unit_drift"}'
         values: '0x60'
+      - series: 'innotel_estate_check_last_run_timestamp{check="authentik_update_drift"}'
+        values: '0x60'
       - series: 'innotel_estate_check_last_run_timestamp{check="media_apps"}'
         values: '0x60'
       - series: 'innotel_estate_check_last_run_timestamp{check="container_autostart"}'
@@ -216,6 +218,8 @@ tests:
       - series: 'innotel_estate_check_last_run_timestamp{check="installed_checks"}'
         values: '0x60'
       - series: 'innotel_estate_check_last_run_timestamp{check="unit_drift"}'
+        values: '0x60'
+      - series: 'innotel_estate_check_last_run_timestamp{check="authentik_update_drift"}'
         values: '0x60'
       - series: 'innotel_estate_check_last_run_timestamp{check="media_apps"}'
         values: '0x60'
@@ -415,6 +419,10 @@ tests:
             exp_annotations:
               summary: 'The unit_drift check has never reported'
               description: 'No `innotel_estate_check_last_run_timestamp` series exists for the `unit_drift` check — it has not run, or its textfile is not in the directory node-exporter reads. Every other rule here keys on a series that exists, so this is the one that catches the check itself being absent. Check the timer and `TEXTFILE_DIR` on the edge.'
+          - exp_labels: {severity: critical, team: platform, check: authentik_update_drift}
+            exp_annotations:
+              summary: 'The authentik_update_drift check has never reported'
+              description: 'No `innotel_estate_check_last_run_timestamp` series exists for the `authentik_update_drift` check — it has not run, or its textfile is not in the directory node-exporter reads. Every other rule here keys on a series that exists, so this is the one that catches the check itself being absent. Check the timer and `TEXTFILE_DIR` on the edge.'
           - exp_labels: {severity: critical, team: platform, check: credential_age}
             exp_annotations:
               summary: 'The credential_age check has never reported'

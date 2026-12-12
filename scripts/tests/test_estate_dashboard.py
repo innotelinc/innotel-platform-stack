@@ -147,6 +147,11 @@ class DashboardCase(unittest.TestCase):
         # `check-gateway-providers` is the 52nd (2026-12-07): both Antigravity refresh
         # tokens were rejected by Google and nothing in the estate read the gateway's
         # provider state, so a dead credential was invisible until a route failed.
+        # `check-authentik-update-drift` is the 53rd (2026-12-12): the updater installed
+        # on i2 and the rollback runbook beside its dumps were put under version control
+        # that day, and the copy that runs is still the host's — so a hand edit there
+        # leaves the repository describing another file, and the rollback is the one
+        # procedure that cannot be rehearsed before it is needed.
         unit = UNIT.read_text(encoding="utf-8")
         checks = set(re.findall(r"/opt/innotel/estate-checks/(check-[a-z0-9-]+)\.py", unit))
         self.assertTrue(checks, "the unit must run the checks")

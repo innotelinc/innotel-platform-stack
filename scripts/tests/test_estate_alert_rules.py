@@ -43,6 +43,13 @@ CHECK_SCRIPTS = [
     # (2026-11-15). The estate keeps its units in the repository and installs them by
     # hand; nothing compared the two until this.
     "check-unit-drift",
+    # The authentik rollback files on i2, against `scripts/` (2026-12-12): the updater the
+    # update timer runs, and the runbook beside the dumps it writes. Both are the host's
+    # copy, so a hand edit there leaves the repository describing another file — and a
+    # missing one is what the upgrade that went wrong would look for. It arrived with a
+    # branch, because a check whose absence is silent is the failure this list exists to
+    # catch.
+    "check-authentik-update-drift",
     "check-container-addresses",
     "check-container-limits",
     "check-estate-inventory",

@@ -470,6 +470,17 @@ ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add 
 # the point.
 ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-unit-drift.py --host i1=192.168.1.51 --host i2=192.168.1.52 --host i3=192.168.1.53 --host i4=192.168.1.54 --prom ${TEXTFILE_DIR}/estate-check-unit-drift.prom
 
+# And the same comparison for the two files the authentik rollback depends on (2026-12-12).
+# `scripts/authentik-update.sh` is installed on i2 as `/usr/local/sbin/authentik-update`, and
+# `scripts/ROLLBACK.md` is copied beside the dumps; both were put under version control the
+# same day, after living only on the host. The copy that runs is still the host's, so a fix
+# applied there during a failed upgrade — or a path changed by hand — leaves the repository
+# describing the other file, and the rollback is the one procedure that cannot be rehearsed
+# before it is needed. A missing file counts as a failure as well: the dump, the old compose
+# file and the runbook are only worth having where an upgrade that went wrong will look.
+ExecStart=-/usr/bin/python3 /opt/innotel/estate-checks/run-estate-checks.py add /usr/bin/python3 /opt/innotel/estate-checks/check-authentik-update-drift.py --prom ${TEXTFILE_DIR}/estate-check-authentik-update-drift.prom
+
+
 # And that a credential the estate depends on is not older than its rotation window
 # (2026-11-17). Every other check asks whether a credential still *works*; none asked how
 # old it is, and on 2026-11-16 a pair had to be replaced because it had been exposed — a
