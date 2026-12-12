@@ -31,7 +31,7 @@ confirms.
 | `192.168.1.126` | `haproxy` | container on `i3` | The estate's haproxy: `:80` plus stats on `:8404`. | `ss -ltn` |
 | `192.168.1.57` | `magnate` | container on `i3` | `magnate` (Next.js, `:3002`) with its `vault-tunnel` to the proxy host. | `incus exec magnate -- docker ps`, `systemctl is-active vault-tunnel` |
 | `192.168.1.62` | `rizzaura` | container on `i3` | `rizz-community`, `rizz-admin`, `rizz-rankings`, `rizz-api` and `rizz-app`. | `incus exec rizzaura -- docker ps` |
-| `192.168.1.94` | `sage` | container on `i3` | Loopback-only services on `:8880`/`:8881`. | `ss -ltn` |
+| `192.168.1.94` | `sage` | container on `i3` | Loopback-only services on `:8880`/`:8881`. Its public door moved to the Coolify host (`192.168.1.85:8791`) on 2026-12-12; the container itself still runs here. | `ss -ltn` |
 | `192.168.1.54` | `i4` | Incus host (4c / 26.8 GiB; one `dir` pool, `tank`) | **Rebuilt on 2026-11-28.** Four containers — `copilotkit` `.114`, `proxy` `.71`, `terminal` `.22`, `vpn` `.43` — and the fleet's spare capacity. | `incus list`, `incus storage list` |
 | `192.168.1.114` | `copilotkit` | container on `i4` | The k3d CopilotKit cluster (moved here from `i5` on 2026-11-28); web `:34283`, api `:33005`. | `incus exec copilotkit -- docker ps` |
 | `192.168.1.71` | `proxy` | container on `i4` | The edge, 19 containers: `cerulean-npm` (with its db and backup UI), Technitium DNS, `cerulean-vault`, `omniroute` behind `gateway-sso`, the metrics stack (Prometheus/Grafana/node-exporter), `ntfy` host-networked on `:2586`, orion SSO and the deploy listener. | `incus exec proxy -- docker ps` |
@@ -40,7 +40,7 @@ confirms.
 | `192.168.1.55` | `i5` | Incus host (bare metal, 8c / 30.3 GiB; ZFS `incus` 1.70 T) | Six containers: `atheniq` `.59`, `atlas` `.90`, `coolify` `.85`, `monarch` `.56`, `signara` `.44`, `telno-turn` `.96`. It is the most committed host in the estate (~75 % of RAM in Incus limits). | `incus list`, `incus storage list` |
 | `192.168.1.59` | `atheniq` | container on `i5` | 22 containers: the tutor LMS and CMS (web and workers), `generation-sso`, and the `atheniq`/`zeus`/`innotel` landings. | `incus exec atheniq -- docker ps` |
 | `192.168.1.90` | `atlas` | container on `i5` | `atlas-gitea` (with its db) and `atlas-convex` (with its dashboard). | `incus exec atlas -- docker ps` |
-| `192.168.1.85` | `coolify` | container on `i5` | The deploy panel — `coolify`, its db, redis, proxy and sentinel, plus the apps it deploys (`f2b-portal`); `https://deploy.innotel.us`, `:8000`. | `incus exec coolify -- docker ps` |
+| `192.168.1.85` | `coolify` | container on `i5` | The deploy panel — `coolify`, its db, redis, proxy and sentinel, plus the apps it deploys (`f2b-portal`); `https://deploy.innotel.us`, `:8000`. Since 2026-12-12 it also publishes the Sage app on `:8791`, which `sage.innotel.tech` now dials over plain HTTP. | `incus exec coolify -- docker ps` |
 | `192.168.1.56` | `monarch` | container on `i5` | The media estate, 35 containers: Jellyfin, the *arr stack and their 11 `*-sso` sidecars, clipbucket, homarr and requestrr. | `incus exec monarch -- docker ps` |
 | `192.168.1.44` | `signara` | container on `i5` | `signara` api and frontend with postgres and redis, Alertmanager, the backup unit and its metrics, and a DNS probe. | `incus exec signara -- docker ps` |
 | `192.168.1.96` | `telno-turn` | container on `i5` | The Telno TURN server. | `incus exec telno-turn -- docker ps` |

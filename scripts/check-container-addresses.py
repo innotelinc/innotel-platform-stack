@@ -296,6 +296,12 @@ EXPECTED: dict[str, dict[str, str]] = {
         # moved here and re-read by the remediator pass on 2026-12-09:
         # the container is where it runs, not where it once did.
         "rizzaura": "192.168.1.62",
+        # `sage` still runs here; its public door does not. On 2026-12-12
+        # `sage.innotel.tech` was moved to the Coolify host (`.85:8791`, plain HTTP,
+        # TLS ended by the edge), so `edge-vhost-targets.tsv` now names a published
+        # port and not this container. The row stays the container's own address —
+        # changing it would report `not present` on every run and free an address
+        # that something still answers on.
         "sage": "192.168.1.94",
         "atheniq": "192.168.1.59",
         # Created 2026-11-15: the Tix database left host Docker for a capped container
@@ -423,7 +429,7 @@ ROLES: dict[str, str] = {
     "192.168.1.126": "haproxy",
     "192.168.1.127": "auth",
     "192.168.1.89": "the NAS desktop (`nas.innotel.us`)",
-    "192.168.1.94": "sage",
+    "192.168.1.94": "sage",  # the container; the sage.innotel.tech door now dials 192.168.1.85:8791
     "192.168.1.95": "telno",
     "192.168.1.96": "telno-turn (TURN relay)",
 }
