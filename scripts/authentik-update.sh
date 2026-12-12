@@ -16,7 +16,9 @@
 #   2. compare it with the tag the compose project is running, and only ever move
 #      forward — a lower published tag is left alone rather than installed over a
 #      newer one;
-#   3. dump the database, keep the last five dumps, and copy the compose file;
+#   3. dump the database and copy the compose file, and put both on the host in
+#      AUTHENTIK_BACKUP_DIR, keeping the last five of each — the copies inside the
+#      instance go with the instance, and that is when they are wanted;
 #   4. rewrite the `ghcr.io/goauthentik/server:` tags, run `compose up -d`, and
 #      wait for the readiness endpoint *and* the worker's health;
 #   5. put the previous compose file back and restart when either does not settle.
@@ -47,7 +49,7 @@
 #   AUTHENTIK_UPGRADE_TIMEOUT seconds to wait for it to settle  (default 900;
 #                             two migrations on a 45 MB database plus the server
 #                             start, measured at ~4 minutes for 2026.11.0)
-#   AUTHENTIK_BACKUP_DIR      database dumps                    (default /var/lib/authentik-update/backups)
+#   AUTHENTIK_BACKUP_DIR      database dumps and compose copies (default /var/lib/authentik-update/backups)
 #   AUTHENTIK_UPDATE_LOG      log file                          (default /var/log/authentik-update.log)
 #   AUTHENTIK_SYNC_OUTPOST    1 to move the LDAP outpost too    (default 1)
 #   AUTHENTIK_OUTPOST_HOST    host that runs monarch            (default 192.168.1.55)
@@ -164,6 +166,32 @@ backup_compose() {
   inct cp -a "$COMPOSE_DIR/compose.yml" "$bak" || return 1
   inct bash -c "ls -1t '$COMPOSE_DIR'/compose.yml.bak-* 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f" 2>/dev/null || true
   printf '%s\n' "$bak"
+}
+
+# The compose copy above sits in the instance's rootfs. A rebuild of `auth` takes
+# it along, and a rebuild is exactly when the old compose file is wanted, so each
+# run also leaves one on the host beside the dumps, under the same five-run
+# rotation. The names are `compose-<stamp>.yml`: the `compose.yml.bak-*` files
+# already on the host are the hand-made rollback point, and this never touches
+# them. A failed copy is a warning, not a stop: the run's own rollback still has
+# the copy inside the instance.
+publish_compose_backup() { # container path of the compose backup
+  local src=$1 dest stamp
+  stamp=$(basename "$src" | sed 's/^compose\.yml\.bak-//')
+  dest=$BACKUP_DIR/compose-$stamp.yml
+  if incus file pull "$INSTANCE$src" "$dest" >>"$LOG" 2>&1 && [ -s "$dest" ]; then
+    chmod 600 "$dest" 2>/dev/null || true
+    log "compose backup on the host: $dest ($(du -h "$dest" | cut -f1))"
+  else
+    rm -f "$dest"
+    warn "could not copy the compose backup to the host; the only copy is $src inside $INSTANCE"
+    return 1
+  fi
+  # The stamp may or may not end in Z: `backup_compose` writes `compose.yml.bak-<stamp>`
+  # with a plain `%Y%m%dT%H%M%SZ`, but a file copied out by hand does not have to.
+  # So match on the shape only; `compose.yml.bak-*` starts with a dot and never matches.
+  find "$BACKUP_DIR" -maxdepth 1 -name 'compose-[0-9]*T[0-9]*.yml' -printf '%T@ %p\n' 2>/dev/null |
+    sort -rn | tail -n +$((KEEP + 1)) | cut -d' ' -f2- | xargs -r rm -f
 }
 
 backup_db() { # release tag
@@ -296,6 +324,7 @@ fi
 log "upgrading $cur -> $new"
 bak=$(backup_compose) || die 1 "could not copy compose.yml; refusing to upgrade"
 backup_db "$new"
+publish_compose_backup "$bak"
 set_tags "$new" || { inct cp -a "$bak" "$COMPOSE_DIR/compose.yml"; die 2 "could not rewrite compose.yml; it was left as it was"; }
 
 if ! compose up -d >>"$LOG" 2>&1; then
