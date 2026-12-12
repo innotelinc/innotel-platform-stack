@@ -612,10 +612,12 @@ faults, and both needed the other half first:
 
 Still to restore from that event, recorded rather than assumed: `atlas` (4),
 `olympus` (4), `magnate` (1), the Tutor/AthenIQ stack (12), `subscribe` (1),
-`capstone` (5) and `monarch` (2) all on `.46`. `ontrak` (5) is **retired** as of
+`capstone` (5) and `monarch` (2) all on `.46`. `ontrak` (5) was **retired** on
 2026-09-27: the range, its `.57` host, the leftover `.42` placeholder on `i1`, its
 Authentik application/provider and its NPM hosts were all removed. See
-`5-dev/ONTRAK-DEPLOYMENT.md` for the tombstone.
+`5-dev/ONTRAK-DEPLOYMENT.md` for the tombstone. **It came back:** the family stack runs
+again in the `ontrak` container on `i1` at `.21` — 27 Docker containers, read on
+2026-12-12 — and `app.ontrak.technology` and `its.ontrak.technology` answer through it.
 
 ### Distro's SSO was configured, not enabled (2026-09-19)
 
@@ -770,7 +772,8 @@ close.
 
 ### `ontrak` is in the group's directory, not in the group's compose (2026-09-18)
 
-> OnTrak has since been retired (2026-09-27). This section is kept as history.
+> OnTrak was retired on 2026-09-27 and returned later: it runs now in the `ontrak`
+> container on `i1` at `.21`. This section is kept as history.
 
 One finding from that run is now closed, and **not** the way this page first
 proposed. `5-dev`'s `ontrak` checkout declares five services (`gateway`,

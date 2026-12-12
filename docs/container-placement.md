@@ -65,6 +65,24 @@ estate as it is, not as it was.
   both `app.ontrak.technology` and `its.ontrak.technology` answering `307` on
   `/api/sso/start`.
 
+## Changes applied 2026-12-12 — the address table catches up with the hosts
+
+- **`ontrak` runs again on `i1`.** It was `STOPPED` when the 2026-12-12 vhost check
+  ran, and thirteen OnTrak names had no target. `incus start ontrak` on `.51` brought
+  all thirteen back, and every one answers through the edge. `incus list` shows it
+  `RUNNING` at `.21` with 27 Docker containers, `limits.memory` **3584 MiB** and
+  `boot.autostart=true`; the 5376 MiB this page carried was stale.
+- **`sage` is on `i4`, not `i3`.** `incus list` on `.54` lists `sage` at `.94`: the app
+  on `:443`, kokoro and stt on loopback `:8880`/`:8881`, `limits.memory` **2944 MiB**
+  (not 1408 MiB). `https://sage.innotel.tech` served its production build through it.
+- **`rizzaura` and `atheniq` moved to `i4` too, and two containers had no row.** `dns`
+  (`.74`, Technitium with `technitium-sso`) and `helper-sudo` (`.150`, no listening
+  port) now hold rows.
+- **Three more caps were stale.** `incus config get <name> limits.memory` on `i4` reads
+  **2816 MiB** for `copilotkit` (not 3072), **4096 MiB** for `terminal` (not 7680) and
+  **1152 MiB** for `vpn` (not 2176). The table above follows `incus list` on all five hosts: `i3`
+  keeps six containers, `i4` carries eight and `i5` five.
+
 ## Changes applied 2026-11-16 (evening) — `workloads` pinned, three caps right-sized
 
 - **`workloads` (`.113`) no longer takes its address from DHCP.** It was the last
@@ -233,6 +251,9 @@ all four prefixes answer **301** and follow through to **200**; `ai.lms` 301,
   `incus import` was measured at ≈1.2 MB/s (≈4.5 h) and rejected.
 - **`monarch` and `ontrak` stay stopped on `i1`** (`boot.autostart=false`). The host is
   retained for LMS, NAS and mail; `hp-capacity-plan.md` explains why more does not fit.
+  **This no longer holds for `ontrak`.** On 2026-12-12 `incus list` on `.51` shows it
+  `RUNNING` at `.21` with 27 Docker containers and `boot.autostart=true`, because the
+  vhost check found thirteen OnTrak names dead. `monarch` runs on `i5`.
 - **The `mail.innotel.us` 502 was not the migration.** NPM `95.conf` proxies the name to
   **`:3000`** (bulwark), which was refusing connections while reporting "unhealthy"; a
   `docker restart bulwark` fixed it. No DNS, MX or vhost change was involved.
@@ -955,21 +976,23 @@ rebuild and no longer exist.
 | **i4** | `.54` | 4 | 26.8 GiB | `tank` (dir) | 455 G, 19 % |
 | **i5** | `.55` | 8 | 30.3 GiB | `incus` (zfs, 1.70 T) | 98 G, 19 % |
 
-`i4` is still the fleet's spare capacity (four containers, no host Docker) and `i5` is the
-most committed in memory limits (~75 %). Placement moves belong on `i4`; nothing new
-belongs on `i3`, whose CPU is the oldest in the estate.
+`i4` carries eight containers now (no host Docker) and `i5` is the most committed in
+memory limits (~75 %). Placement moves belong on `i4`; nothing new belongs on `i3`,
+whose CPU is the oldest in the estate.
 
 ## What is on each host now
 
 Every row was read from the host that owns it on **2026-11-29**: the address from
 `incus list`, the caps from `incus config get <name> limits.memory|limits.cpu`. Table
-omitted means the limit is unset. This is the same set `scripts/check-container-addresses.py`
-enforces; a disagreement between the two is a bug in one of them.
+omitted means the limit is unset. The rows for `ontrak`, `sage`, `rizzaura`, `atheniq`,
+`dns`, `helper-sudo`, `copilotkit`, `terminal` and `vpn` were read again on **2026-12-12**. This is the same set
+`scripts/check-container-addresses.py` enforces; a disagreement between the two is a bug
+in one of them.
 
 | Host | Container | IP | Role | Mem cap | CPU cap |
 |---|---|---|---|---|---|
 | i1 | `mail` | `.15` | mail (SMTP/IMAP) + `bulwark` webmail | 1280 MiB | 2 |
-| i1 | `ontrak` | `.21` | OnTrak family stack (27 containers) | 5376 MiB | 2 |
+| i1 | `ontrak` | `.21` | OnTrak family stack (27 containers) | 3584 MiB | 2 |
 | i1 | `onyx` | `.60` | object store, with the USB `main-pool` disk | 768 MiB | 2 |
 | i1 | `vault` | `.73` | Vaultwarden + Linkwarden + Meilisearch | 1408 MiB | 1 |
 | i1 | `workloads` | `.113` | `mintmark-web` | 768 MiB | 3 |
@@ -978,19 +1001,21 @@ enforces; a disagreement between the two is a bug in one of them.
 | i2 | `nas` | `.89` | the SMB/NAS host (`:139`/`:445`) | 3456 MiB | 2 |
 | i2 | `regcache` | `.79` | Docker registry mirror | 512 MiB | 2 |
 | i2 | `subscribe` | `.58` | Subscribe portal | 512 MiB | 2 |
+| i2 | `helper-sudo` | `.150` | helper container; no listening port | 256 MiB | — |
 | i3 | `apps` | `.124` | empty; address was DHCP until 2026-11-29, now pinned | 1024 MiB | 4 |
 | i3 | `blueprint` | `.76` | Blueprint app (`:8787`) | 256 MiB | 2 |
 | i3 | `distro` | `.61` | distro control plane (`:20140`) | 768 MiB | 2 |
 | i3 | `genesis` | `.66` | BusinessOps — intake + assisted EIN filing | 512 MiB | 2 |
 | i3 | `haproxy` | `.126` | the estate's haproxy (`:80`, stats `:8404`) | 256 MiB | — |
 | i3 | `magnate` | `.57` | Magnate (Next.js, `:3002`) + `vault-tunnel` | 768 MiB | 2 |
-| i3 | `rizzaura` | `.62` | Rizz Aura (5 services) | 512 MiB | 2 |
-| i3 | `sage` | `.94` | sage (loopback `:8880`/`:8881`) | 1408 MiB | 2 |
-| i4 | `copilotkit` | `.114` | CopilotKit k3d cluster (`:34283` web, `:33005` api) | 3072 MiB | 3 |
+| i4 | `atheniq` | `.59` | AthenIQ LMS (Tutor / Open edX) | 8192 MiB | 3 |
+| i4 | `copilotkit` | `.114` | CopilotKit k3d cluster (`:34283` web, `:33005` api) | 2816 MiB | 3 |
+| i4 | `dns` | `.74` | Technitium DNS with its SSO sidecar | 1024 MiB | 2 |
 | i4 | `proxy` | `.71` | the Cerulean edge — NPM, Technitium, Vault, gateway, ntfy, metrics | 8192 MiB | 2 |
-| i4 | `terminal` | `.22` | termix, guacd, zapit | 7680 MiB | 1 |
-| i4 | `vpn` | `.43` | WireGuard (`10.7.0.2` wg0) | 2176 MiB | 1 |
-| i5 | `atheniq` | `.59` | AthenIQ LMS (Tutor / Open edX) | 8192 MiB | 3 |
+| i4 | `rizzaura` | `.62` | Rizz Aura (5 services) | 640 MiB | 2 |
+| i4 | `sage` | `.94` | sage app on `:443`, kokoro/stt on loopback `:8880`/`:8881` | 2944 MiB | 2 |
+| i4 | `terminal` | `.22` | termix, guacd, zapit | 4096 MiB | 1 |
+| i4 | `vpn` | `.43` | WireGuard (`10.7.0.2` wg0) | 1152 MiB | 1 |
 | i5 | `atlas` | `.90` | Gitea + convex + postgres + dashboard | 3456 MiB | 2 |
 | i5 | `coolify` | `.85` | the deploy panel (`deploy.innotel.us`) | 4096 MiB | 4 |
 | i5 | `monarch` | `.56` | media (Jellyfin, the *arr stack, 11 SSO sidecars) | 8192 MiB | 2 |
