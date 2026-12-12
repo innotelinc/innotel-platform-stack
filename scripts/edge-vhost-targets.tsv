@@ -15,7 +15,7 @@
 # domain<TAB>host<TAB>port<TAB>note
 admin.monarch.innotel.us	172.31.42.10	4180	Admin UI door on Monarch's name — SSO gateway
 proxy.innotel.us	172.31.42.10	4180	Admin UI door on the proxy's name — SSO gateway
-sage.innotel.tech	192.168.1.94	443	Sage session site — TLS terminated by the container, proxied by the edge
+sage.innotel.tech	192.168.1.85	8791	Sage session site on the Coolify host's published port — the container speaks plain HTTP, so the edge ends TLS
 # `blueprint` moved from i2 to i1 on 2026-10-30 and its vhost kept dialling the *host*
 # address it used to publish from (192.168.1.52:8787), so the name answered 502 from a
 # container that was running the whole time. The app also bound loopback only, which the
