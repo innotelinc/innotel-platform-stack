@@ -256,6 +256,15 @@ EXPECTED: dict[str, dict[str, str]] = {
         "genesis": "192.168.1.66",
         "haproxy": "192.168.1.126",
         "magnate": "192.168.1.57",
+        # `rizzaura` (`.62`) is a row here, not under `i4`: the re-read at the top of this
+        # block names it here, `docs/host-map.md` and the `docs/container-placement.md`
+        # table both read the container on `i3` on 2026-11-29, and the 2026-12-09 pass that
+        # moved it swept `rizzaura`, `sage` and `atheniq` into `i4` together with no host
+        # read behind any of them. Filed in `i4` it reports `i4 rizzaura: not present` about
+        # a container that runs here while the running one sits in no row — the same false
+        # alarm in both directions the `onyx` note below describes. The address is pinned in
+        # its own netplan, so the host key is the only thing that changes.
+        "rizzaura": "192.168.1.62",
         # `sage` (`.94`) moved here from `i2` on 2026-11-21, and the 2026-11-29 re-read at
         # the top of this block names it here. A later edit left the row under `i4`, where
         # it reported `i4 sage: not present` about a container that was running here all
@@ -296,10 +305,11 @@ EXPECTED: dict[str, dict[str, str]] = {
         # with the address the day something is placed there.
     },
     "i4": {
-        # moved here and re-read by the remediator pass on 2026-12-09:
-        # the container is where it runs, not where it once did.
-        "rizzaura": "192.168.1.62",
-        "atheniq": "192.168.1.59",
+        # No `rizzaura` or `atheniq` row here. Both were moved into this block by the
+        # 2026-12-09 pass without a host read, and the docs put `rizzaura` on `i3` and
+        # `atheniq` on `i5`; their rows are in those blocks with the reasoning beside them.
+        # A row filed on a host the container does not run on is not harmless — it reports
+        # `not present` on every run while the running container sits in no row at all.
         # Created 2026-11-15: the Tix database left host Docker for a capped container
         # (1 GiB hard, `swap=0`), which is what made its memory a number instead of an
         # absence. It answers `.68:5432` and `ontrak-tix-db-1` on the host is stopped with
@@ -314,8 +324,15 @@ EXPECTED: dict[str, dict[str, str]] = {
         # evening, because the edge needs more RAM than this host had free with them
         # running; their stopped copies remain here as the rollback.
         "proxy": "192.168.1.71",
-        # "dns" (.74) runs here and no row named it ("i4 dns: running and not in the table").
-        "dns": "192.168.1.74",
+        # `dns` (`.74`) is **not** a row any more (2026-12-12). `.74` is the dev box, not an
+        # Incus host: `docs/host-map.md` records that neither `.30` nor `.74` answers, and
+        # neither it nor `docs/container-placement.md` places a `dns` container on any host —
+        # the authoritative resolver is Technitium inside `proxy` at `.71`. The row came in
+        # from the same 2026-12-09 pass that misfiled `rizzaura`, `sage` and `atheniq`, and
+        # a row for an address no host owns either reads as a missing container or leaves
+        # `check-address-latency` dialling silence every run — the `auvik`/`monitor`/`www`
+        # shape above. Re-add it with the host and address a live `incus list` names the day
+        # a `dns` container runs.
         # `copilotkit` (`.114`) moved here from `i3` on 2026-11-29: `incus list` on `.54`
         # reports it RUNNING and the `i3` copy is gone. Address unchanged, as always.
         "copilotkit": "192.168.1.114",
@@ -342,6 +359,13 @@ EXPECTED: dict[str, dict[str, str]] = {
     # unchanged — each is pinned in its own netplan — so only the host key moved, the
     # same shape as `atheniq` and `mail` before them.
     "i5": {
+        # `atheniq` (`.59`) is a row here: `docs/host-map.md` and the
+        # `docs/container-placement.md` table both read it on `i5` on 2026-11-29, and the
+        # `i1` note above says the same. The 2026-12-09 pass filed it under `i4` with no
+        # host read behind it, and `i4 atheniq: not present` is what that bought — the false
+        # alarm in both directions that this table's `onyx` note describes. Only the host
+        # key changes; the address is pinned in the container's own netplan.
+        "atheniq": "192.168.1.59",
         "atlas": "192.168.1.90",
         # `coolify` (`.85`) is here rather than `i3` since 2026-11-29: the panel moved
         # again, and filed under `i3` it reported `not present` while the panel served the
