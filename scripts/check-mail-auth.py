@@ -79,13 +79,22 @@ from estate_check import Audit, Finding, METRIC, write_prom  # noqa: E402
 
 CHECK = "mail_auth"
 
-#: The server the public actually sees: Technitium on the edge — `.71`, an `i4`
-#: container again since 2026-10-24 (it has been on `i1` and on `i4` before that; the
-#: container address table is the authority) — answering for
-#: `ns1/ns2.innotel.us`. Explicitly not the resolver (which may serve a
+#: The server the public actually sees: Technitium inside `proxy` — `.71`, the `i4`
+#: container the table in `check-container-addresses.py` files as the edge (it arrived
+#: there from `i2` on 2026-11-15 and `i4` carries it again since the 2026-11-28 rebuild)
+#: — answering for `ns1/ns2.innotel.us`. Explicitly not the resolver (which may serve a
 #: cached, older copy) and not the BIND on `www` (a second copy of the zone the LAN
 #: reads, authoritative only for the nameservers themselves).
-AUTHORITATIVE = "192.168.1.74"
+#:
+#: It said `.74` from the 2026-12-09 pass to 2026-12-12, on that commit's claim that
+#: "Technitium moved to `.74`". No host read supports the claim: `.74` is the dev box
+#: (webmin `:10000` and Ollama `:11434` are what remain there, per `README.md`), and
+#: `docs/host-map.md` §Placement corrections records that neither `.30` nor `.74`
+#: answers or is a host. Every placement page puts Technitium in `proxy` at `.71` —
+#: `host-map.md` §Authoritative DNS and `container-placement.md` §"What is on each host
+#: now". A check pointed at an address nothing owns is exit 2 on every run, which reads
+#: as a zone nobody can read rather than a record that is missing.
+AUTHORITATIVE = "192.168.1.71"
 
 #: What each mail domain must serve. The DKIM selectors are the ones Stalwart is
 #: **signing with now** (`stage: active` in `x:DkimSignature/get`, read 2026-10-29); a

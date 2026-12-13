@@ -327,7 +327,10 @@ EXPECTED: dict[str, dict[str, str]] = {
         # `dns` (`.74`) is **not** a row any more (2026-12-12). `.74` is the dev box, not an
         # Incus host: `docs/host-map.md` records that neither `.30` nor `.74` answers, and
         # neither it nor `docs/container-placement.md` places a `dns` container on any host —
-        # the authoritative resolver is Technitium inside `proxy` at `.71`. The row came in
+        # the authoritative resolver is Technitium inside `proxy` at `.71`, which is the
+        # address `check-mail-auth.py` reads the zone from (`AUTHORITATIVE`), so the check
+        # and this table agree by the `proxy` row rather than by a `dns` row of their own.
+        # The row came in
         # from the same 2026-12-09 pass that misfiled `rizzaura`, `sage` and `atheniq`, and
         # a row for an address no host owns either reads as a missing container or leaves
         # `check-address-latency` dialling silence every run — the `auvik`/`monitor`/`www`
