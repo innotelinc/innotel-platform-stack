@@ -13,6 +13,8 @@ a cron fallback on the edge) and does four things:
      and schedules the next run again.
   4. Checks the remediator on i1 over its health endpoint and restarts its
      container if it is not healthy.
+  5. Ensures the i5 Incus containers are running and Docker is active inside
+     them, so a reboot cannot leave the Coolify stack stopped.
 
 Exit codes: 0 = everything checked healthy or was repaired; 1 = something
 could not be repaired (logged for the next tick / a person).
@@ -22,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -34,7 +37,9 @@ DEFAULT_LOG = "/var/log/estate-watchdog.log"
 DEFAULT_STATE_DIR = "/var/lib/estate-watchdog"
 DEFAULT_REPO = "/usr/src/projects/complete/ips"
 DEFAULT_REMEDIATOR_HOST = "192.168.1.51"
+DEFAULT_I5_HOST = "192.168.1.55"
 REMEDIATOR_URL = "http://127.0.0.1:9099/healthz"
+I5_INCUS_CONTAINERS = ("atlas", "coolify", "monarch", "signara", "telno-turn")
 
 FILE_SPECS = [
     ("/opt/innotel/estate-autoheal.py", "scripts/estate-autoheal.py", "python", 0o755),
@@ -226,6 +231,32 @@ def heal_last_run(log_path: str) -> None:
         + (f" ({text[:160]})" if text else ""), log_path)
 
 
+def heal_i5_docker(host: str, log_path: str) -> None:
+    """Start stopped i5 Incus containers and Docker inside them."""
+    names = " ".join(I5_INCUS_CONTAINERS)
+    inner = (
+        "command -v docker >/dev/null 2>&1 || exit 0; "
+        "systemctl is-active --quiet docker || { systemctl start --no-block docker; echo STARTED; }"
+    )
+    remote = (
+        f"for c in {names}; do "
+        "state=$(incus list \"$c\" --format csv -c s 2>/dev/null | head -1); "
+        "if [ \"$state\" != RUNNING ]; then "
+        "timeout 25 incus start \"$c\" >/dev/null 2>&1 || true; "
+        "echo \"$c container-started\"; continue; fi; "
+        f"out=$(timeout 15 incus exec \"$c\" -- sh -c {shlex.quote(inner)} 2>/dev/null); "
+        "case \"$out\" in *STARTED*) echo \"$c docker-started\";; esac; "
+        "done"
+    )
+    code, text = run(SSH + [f"root@{host}", remote], 140)
+    for line in text.splitlines():
+        line = line.strip()
+        if line:
+            log(f"watchdog: on i5 {line}", log_path)
+    if code != 0 and not text.strip():
+        log(f"watchdog: i5 container/docker check failed ({code})", log_path)
+
+
 def remediator_healthy(host: str) -> bool:
     code, text = run(SSH + [f"root@{host}",
                             f"curl -fsS -m 5 {REMEDIATOR_URL}"], 25)
@@ -265,7 +296,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--log", default=DEFAULT_LOG)
     parser.add_argument("--state-dir", default=DEFAULT_STATE_DIR)
     parser.add_argument("--remediator-host", default=DEFAULT_REMEDIATOR_HOST)
+    parser.add_argument("--i5-host", default=os.environ.get("ESTATE_I5_HOST", DEFAULT_I5_HOST))
     parser.add_argument("--skip-remediator", action="store_true")
+    parser.add_argument("--skip-i5", action="store_true")
     args = parser.parse_args(argv)
     repo = Path(args.repo)
     good_dir = Path(args.state_dir) / "good"
@@ -308,6 +341,8 @@ def main(argv: list[str] | None = None) -> int:
     failures += ensure_timers(args.log)
     kill_hung(args.log)
     heal_last_run(args.log)
+    if not args.skip_i5:
+        heal_i5_docker(args.i5_host, args.log)
     if not args.skip_remediator:
         failures += heal_remediator(args.remediator_host, args.log)
 
