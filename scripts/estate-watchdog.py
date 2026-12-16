@@ -251,9 +251,9 @@ def heal_i5_docker(host: str, log_path: str) -> None:
     code, text = run(SSH + [f"root@{host}", remote], 140)
     for line in text.splitlines():
         line = line.strip()
-        if line:
+        if line.endswith(("container-started", "docker-started")):
             log(f"watchdog: on i5 {line}", log_path)
-    if code != 0 and not text.strip():
+    if code != 0:
         log(f"watchdog: i5 container/docker check failed ({code})", log_path)
 
 
