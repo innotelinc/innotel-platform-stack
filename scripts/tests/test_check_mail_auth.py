@@ -229,6 +229,27 @@ class CollectCase(unittest.TestCase):
             mail.collect({"innotel.us": {"dkim": []}}, "192.168.1.71", lookup)
 
 
+def _load_table():
+    """The container address table, loaded by path — it has hyphens in its filename."""
+    spec = importlib.util.spec_from_file_location("check_container_addresses", SCRIPTS / "check-container-addresses.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+class AddressCase(unittest.TestCase):
+    def test_the_authoritative_server_is_an_address_the_container_table_names(self):
+        # The check reads the mail zone from the `dns` container on `i4` (`.74`), which
+        # the container table names. Locking the address to the table is the guard — a
+        # move is a table edit *and* this edit, in one commit, which is the point at
+        # which somebody has to read a host first.
+        table = _load_table()
+        addresses = {address for containers in table.EXPECTED.values() for address in containers.values()}
+        self.assertIn(mail.AUTHORITATIVE, addresses)
+
+
 class CommandCase(unittest.TestCase):
     def test_the_query_names_the_authoritative_server_and_the_txt_type(self):
         command = mail.dig_command("innotel.us", "192.168.1.71")
