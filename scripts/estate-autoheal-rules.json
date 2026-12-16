@@ -51,7 +51,7 @@
     "edge_vhost_targets": "edge_vhost_targets",
     "edge_vhost_pins": "edge_vhost_pins",
     "sso_redirects": "sso_redirects",
-    "sso_callback": "sso_callback",
+    "sso_callback": "sso_callbacks",
     "sso_ping": "sso_ping",
     "unit_drift": "unit_drift",
     "pbx_sso": "pbx_sso",

@@ -147,6 +147,12 @@ def check_index(unit_path: str, checks_dir: str) -> dict[str, list[str]]:
         if not line.startswith("ExecStart="):
             continue
         argv = shlex.split(line.split("=", 1)[1].lstrip("-"))
+        # Since 2026-11-18 each ExecStart submits to `run-estate-checks.py add` and a
+        # final line drains the queue. Running the wrapper without its drain would
+        # only spool a command and never update a textfile, so execute the submitted
+        # command itself here (interpreter and all).
+        if any(os.path.basename(part) == "run-estate-checks.py" for part in argv) and "add" in argv:
+            argv = argv[argv.index("add") + 1:]
         position = next(
             (
                 number

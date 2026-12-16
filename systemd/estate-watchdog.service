@@ -7,7 +7,9 @@ Documentation=file:///opt/innotel/docs/estate-autoheal.md
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 /opt/innotel/estate-watchdog.py
-StandardOutput=append:/var/log/estate-watchdog.log
-StandardError=append:/var/log/estate-watchdog.log
+# estate-watchdog.py appends to /var/log/estate-watchdog.log itself; stdout stays
+# in the journal so each event is recorded once in the log file.
+StandardOutput=journal
+StandardError=journal
 SuccessExitStatus=0 1
 TimeoutStartSec=180

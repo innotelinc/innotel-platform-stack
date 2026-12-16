@@ -161,9 +161,10 @@ def restore_if_broken(path: Path, repo_path: str, kind: str, mode: int,
     try:
         atomic_write(path, chosen, mode)
         log(f"watchdog: restored {path} from a valid copy", log_path)
+        return False
     except OSError as exc:
         log(f"watchdog: could not restore {path}: {exc}", log_path)
-    return True
+        return True
 
 
 def ensure_timers(log_path: str) -> int:
