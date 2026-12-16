@@ -116,7 +116,7 @@ OPTIONAL: set[str] = set()
 #: What each host is for. Reported, so a finding says what the host is.
 ROLE: dict[str, str] = {
     "i1": "estate (mail, ontrak, onyx, vault, workloads)",
-    "i2": "estate (auth, genie-preview, helper-sudo, nas, regcache, subscribe)",
+    "i2": "estate (auth, genie-preview, nas, regcache, subscribe)",
     "i3": "estate (apps, blueprint, distro, genesis, haproxy, magnate)",
     "i4": "estate (atheniq, copilotkit, dns, proxy, rizzaura, sage, terminal, vpn)",
     "i5": "estate (atlas, coolify, monarch, signara, telno-turn)",

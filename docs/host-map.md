@@ -17,7 +17,7 @@ only worth what a login to that host confirms.
 | `192.168.1.60` | `onyx` | container on `i1` | The estate's object store (`onyx-platform`: objectstore, api, appd, davd, storaged, backupd), with the USB `main-pool` disk; console `:2080`, backup mirror `:2091`. | `incus exec onyx -- docker ps` |
 | `192.168.1.73` | `vault` | container on `i1` | Vaultwarden, Linkwarden (with its postgres and meilisearch), the atheniq console and registrar SSO. | `incus exec vault -- docker ps` |
 | `192.168.1.113` | `workloads` | container on `i1` | `mintmark-web`. | `incus exec workloads -- docker ps` |
-| `192.168.1.52` | `i2` | Incus host (4c / 26.8 GiB; one `dir` pool, `tank`, on the 455 G root) | **Rebuilt on 2026-11-28.** Six containers — `auth` `.127`, `genie-preview` `.24`, `helper-sudo` `.150`, `nas` `.89`, `regcache` `.79`, `subscribe` `.58` — and 29 host-Docker containers. | `incus list`, `incus storage list` |
+| `192.168.1.52` | `i2` | Incus host (4c / 26.8 GiB; one `dir` pool, `tank`, on the 455 G root) | **Rebuilt on 2026-11-28.** Five containers — `auth` `.127`, `genie-preview` `.24`, `nas` `.89`, `regcache` `.79`, `subscribe` `.58` — and 29 host-Docker containers. (The `helper-sudo` helper was removed on 2026-12-16.) | `incus list`, `incus storage list` |
 | `192.168.1.127` | `auth` | container on `i2` | Authentik — server, worker, postgres, redis. The estate's IdP: `auth.innotel.us`, outpost `:9000`. | `incus exec auth -- docker ps` |
 | `192.168.1.24` | `genie-preview` | container on `i2` | `ontrak-preview`'s Genie build. | `incus exec genie-preview -- docker ps` |
 | `192.168.1.89` | `nas` | container on `i2` | The SMB/NAS host: smbd on `:139`/`:445`, HTTP `:80`, `:8099`; no Docker workloads. | `ss -ltn`, `systemctl is-active smbd` |

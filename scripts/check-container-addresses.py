@@ -194,9 +194,8 @@ EXPECTED: dict[str, dict[str, str]] = {
         # `auth` (`.127`) runs here and no row named it, so the check warned about a
         # container that was behaving (`i2 auth: running and not in the table`).
         "auth": "192.168.1.127",
-        # "helper-sudo" (.150) runs here and no row named it, so the check warned
-        # about a container that was behaving ("i2 helper-sudo: running and not in the table").
-        "helper-sudo": "192.168.1.150",
+        # `helper-sudo` (.150) was removed from i2 on 2026-12-16; nothing dials the
+        # address and no container holds it any more.
         # `coolify` (`.85`) **left this block on 2026-11-20**: the panel was live-migrated
         # to `i3` (1.99 GB over `incus move`, which is why the panel went dark for half an
         # hour) and answers from there; it moved on to `i5` on 2026-11-29 and the row with it. Filed

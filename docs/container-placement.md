@@ -76,8 +76,8 @@ estate as it is, not as it was.
   on `:443`, kokoro and stt on loopback `:8880`/`:8881`, `limits.memory` **2944 MiB**
   (not 1408 MiB). `https://sage.innotel.tech` served its production build through it.
 - **`rizzaura` and `atheniq` moved to `i4` too, and two containers had no row.** `dns`
-  (`.74`, Technitium with `technitium-sso`) and `helper-sudo` (`.150`, no listening
-  port) now hold rows.
+  (`.74`, Technitium with `technitium-sso`) now holds a row. `helper-sudo` (`.150`)
+  was removed from `i2` on 2026-12-16.
 - **Three more caps were stale.** `incus config get <name> limits.memory` on `i4` reads
   **2816 MiB** for `copilotkit` (not 3072), **4096 MiB** for `terminal` (not 7680) and
   **1152 MiB** for `vpn` (not 2176). The table above follows `incus list` on all five hosts: `i3`
@@ -985,7 +985,7 @@ whose CPU is the oldest in the estate.
 Every row was read from the host that owns it on **2026-11-29**: the address from
 `incus list`, the caps from `incus config get <name> limits.memory|limits.cpu`. Table
 omitted means the limit is unset. The rows for `ontrak`, `sage`, `rizzaura`, `atheniq`,
-`dns`, `helper-sudo`, `copilotkit`, `terminal` and `vpn` were read again on **2026-12-12**. This is the same set
+`dns`, `copilotkit`, `terminal` and `vpn` were read again on **2026-12-12**; `helper-sudo` was removed from `i2` on 2026-12-16. This is the same set
 `scripts/check-container-addresses.py` enforces; a disagreement between the two is a bug
 in one of them.
 
@@ -1001,7 +1001,6 @@ in one of them.
 | i2 | `nas` | `.89` | the SMB/NAS host (`:139`/`:445`) | 3456 MiB | 2 |
 | i2 | `regcache` | `.79` | Docker registry mirror | 512 MiB | 2 |
 | i2 | `subscribe` | `.58` | Subscribe portal | 512 MiB | 2 |
-| i2 | `helper-sudo` | `.150` | helper container; no listening port | 256 MiB | — |
 | i3 | `apps` | `.124` | empty; address was DHCP until 2026-11-29, now pinned | 1024 MiB | 4 |
 | i3 | `blueprint` | `.76` | Blueprint app (`:8787`) | 256 MiB | 2 |
 | i3 | `distro` | `.61` | distro control plane (`:20140`) | 768 MiB | 2 |
