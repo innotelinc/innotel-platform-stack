@@ -215,7 +215,10 @@ def handle_alert(alert: dict, config: dict) -> None:
                 attempts.append(f"verify: {command} → {detail}")
                 fixed = ok
             else:
-                fixed = bool(spec.get("fix"))
+                # A fix command exiting 0 is not proof the alert cleared. Without a
+                # verification step the remediator never claims or silences a repair.
+                attempts.append("verify: no verification command is defined — not treating the fix as confirmed")
+                fixed = False
 
     if fixed:
         window = spec.get("silence", defaults.get("silence", "20m"))
@@ -241,7 +244,7 @@ def handle_alert(alert: dict, config: dict) -> None:
     reason = (
         f"No automated repair is defined for {alertname}."
         if not spec
-        else "The repair ran and the alert is still firing."
+        else "The repair ran and the alert was not confirmed cleared."
     )
     escalate(alert, attempts, reason)
 

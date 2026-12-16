@@ -34,13 +34,14 @@ one place, with a list of remedies it is allowed to apply and nothing else.
 ## The boundary
 
 The default is a **dry run**. `--apply` is what acts, and even then only these
-five kinds can be expressed, from a file committed to the repository:
+kinds can be expressed, from a file committed to the repository:
 
 | kind | what it may do | bound by |
 |---|---|---|
-| `run-check` | run one check from the unit | the check must be in the unit |
-| `systemctl` | `start`, `restart`, `is-active` | `limits.allowed_units` |
-| `docker-restart` | restart one container | `limits.allowed_containers` |
+| `run-check` | run one check from the unit (with allowlisted `extra_args`) | the check must be in the unit; flags in `limits.allowed_check_flags` |
+| `repair` | run one concrete repair helper for a check, then rerun the check | `limits.allowed_repairs` |
+| `systemctl` | `start`, `restart`, `is-active` (optional `verify_active`) | `limits.allowed_units` |
+| `docker-restart` | restart one container (optional `verify_running`) | `limits.allowed_containers` |
 | `probe` | GET a URL and compare the status | `limits.allowed_probe_prefixes` |
 | `none` | report that a person is needed | — |
 
@@ -76,14 +77,47 @@ rules file as the only thing that bounds it.
 
     install -m 0644 platform-stack/systemd/estate-autoheal.service /etc/systemd/system/
     install -m 0644 platform-stack/systemd/estate-autoheal.timer   /etc/systemd/system/
+    install -m 0644 platform-stack/systemd/estate-watchdog.service /etc/systemd/system/
+    install -m 0644 platform-stack/systemd/estate-watchdog.timer   /etc/systemd/system/
     install -m 0755 platform-stack/scripts/estate-autoheal.py      /opt/innotel/
+    install -m 0755 platform-stack/scripts/estate-repair.py        /opt/innotel/
+    install -m 0755 platform-stack/scripts/estate-watchdog.py      /opt/innotel/
     install -m 0644 platform-stack/scripts/estate-autoheal-rules.json /etc/innotel/
     systemctl daemon-reload
-    systemctl enable --now estate-autoheal.timer
+    systemctl enable --now estate-autoheal.timer estate-watchdog.timer
 
-`scripts/install-estate-checks.sh` also lands these three files at the paths the unit
-names (and both units), so a rebuild reinstalls the healer with the checks it reads;
-`--verify` holds them to the revision like every other installed file.
+`scripts/install-estate-checks.sh` also lands these files at the paths the units
+name (and all four units), so a rebuild reinstalls the healer with the checks it
+reads; `--verify` holds them to the revision like every other installed file.
+
+## Targeted repair and self-healing
+
+The remediator calls the healer for one named check instead of starting the whole
+check suite:
+
+    estate-autoheal.py --apply --heal-check edge_vhost_pins --alertname EstateCheckFailing
+    estate-autoheal.py --verify-check edge_vhost_pins
+
+`--heal-check` ignores the cooldown and per-run budget, applies the first allowed
+rule for that check, and exits 0 only when the check's own textfile publishes
+0 findings. `--verify-check` reads the same textfile and is the remediator's
+verification step, so an alert is silenced only after the finding really cleared.
+
+The concrete side effects live in `scripts/estate-repair.py`:
+
+- `installed_checks` syncs the checkout to `origin/main` and runs the installer
+- `unit_drift` rewrites mismatched units on each host from `origin/main` and reloads systemd
+- `group_compose_freshness` regenerates `groups/` from the member repos, commits and pushes
+- `edge_vhost_targets` runs the check's own `--apply` to rewrite generated vhost files
+- `edge_vhost_pins` runs the check with `--apply --apply-redirects`
+
+`estate-watchdog.timer` runs `scripts/estate-watchdog.py` every five minutes. It
+restores a missing, invalid, or hand-broken healer/remediator file from a known-good
+backup or from `origin/main`, enables and starts stopped or failed timers, kills
+oneshot services that have hung past their cap, starts the healer if its log has
+gone quiet, and restarts the i1 remediator if its `/healthz` fails. A cron entry
+`*/5 * * * * root systemctl start estate-watchdog.service` is the last-resort
+fallback if the timer itself is disabled.
 
 Then read what it would have done before letting it act:
 

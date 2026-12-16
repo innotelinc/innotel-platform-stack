@@ -4,9 +4,9 @@ Description=Turn a Signara alert back into the check that caused it, then into a
 # checks are installed and where the Alertmanager is reachable: `192.168.1.44:9093`
 # answers the edge and nothing else. It runs with `--apply` (2026-12-06, owner's
 # decision after the dry run), so what bounds it is the rules file — not the
-# absence of the flag: only the five kinds in `docs/estate-autoheal.md`, only the
-# units, containers and probe prefixes in `limits`, five actions per run, thirty
-# minutes of cooldown per alert. Without `--apply` the same run is a dry run, which
+# absence of the flag: only the kinds in `docs/estate-autoheal.md`, only the
+# units, checks, repair handlers, containers and probe prefixes in `limits`,
+# twenty actions per run, five minutes of cooldown per alert. Without `--apply` the same run is a dry run, which
 # is what to use when adding a rule.
 Documentation=file:///opt/innotel/docs/estate-autoheal.md
 After=network-online.target estate-checks.service

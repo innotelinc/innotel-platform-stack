@@ -105,14 +105,23 @@ COMPANION_SCRIPTS=(
 HEALER_UNITS=(
   estate-autoheal.service
   estate-autoheal.timer
+  estate-watchdog.service
+  estate-watchdog.timer
 )
 HEALER_SCRIPT_DEST=${HEALER_SCRIPT_DEST:-/opt/innotel/estate-autoheal.py}
 HEALER_RULES_DEST=${HEALER_RULES_DEST:-/etc/innotel/estate-autoheal-rules.json}
 HEALER_DOC_DEST=${HEALER_DOC_DEST:-/opt/innotel/docs/estate-autoheal.md}
+# Companion healer files live beside estate-autoheal.py; when HEALER_SCRIPT_DEST is
+# redirected (tests/staging) they follow it instead of writing into the live tree.
+HEALER_COMPANION_DIR=$(dirname -- "$HEALER_SCRIPT_DEST")
+HEALER_REPAIR_DEST=${HEALER_REPAIR_DEST:-$HEALER_COMPANION_DIR/estate-repair.py}
+HEALER_WATCHDOG_DEST=${HEALER_WATCHDOG_DEST:-$HEALER_COMPANION_DIR/estate-watchdog.py}
 # `<path in the repository>|<destination>|<mode>`, in the order the doc installs them.
 HEALER_FILES=(
   "scripts/estate-autoheal.py|$HEALER_SCRIPT_DEST|0755"
   "scripts/estate-autoheal-rules.json|$HEALER_RULES_DEST|0644"
+  "scripts/estate-repair.py|$HEALER_REPAIR_DEST|0755"
+  "scripts/estate-watchdog.py|$HEALER_WATCHDOG_DEST|0755"
   "docs/estate-autoheal.md|$HEALER_DOC_DEST|0644"
 )
 ALL_UNITS=("${UNIT_FILES[@]}" "${COMPANION_UNITS[@]}" "${HEALER_UNITS[@]}")
@@ -296,7 +305,7 @@ while read -r name; do
   installed=$((installed + 1))
 done < <(all_files)
 
-# The healer's three files, at the paths its unit names rather than under `$dest`. The
+# The healer's files, at the paths its units name rather than under `$dest`. The
 # directories are made first because `install` will not create them, and a fresh host is
 # exactly where that would otherwise fail after the checks have already landed.
 for entry in "${HEALER_FILES[@]}"; do
@@ -402,6 +411,7 @@ next, from docs/unit-apply-checklist.md:
   systemctl enable --now estate-checks.timer   # if it is not enabled yet
   systemctl enable --now console-ami-pin.timer pbx-moh-config.timer pbx-breakglass-drill.timer
   systemctl enable --now estate-autoheal.timer   # if it is not enabled yet
+  systemctl enable --now estate-watchdog.timer   # self-heal timer
   systemctl start estate-checks.service
   systemctl show -p Result -p ExecMainStatus estate-checks.service
 EOF

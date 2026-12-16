@@ -1,0 +1,13 @@
+[Unit]
+Description=Self-heal the estate autoheal healer, check timers and remediator
+After=network-online.target estate-autoheal.service
+Wants=network-online.target
+Documentation=file:///opt/innotel/docs/estate-autoheal.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/innotel/estate-watchdog.py
+StandardOutput=append:/var/log/estate-watchdog.log
+StandardError=append:/var/log/estate-watchdog.log
+SuccessExitStatus=0 1
+TimeoutStartSec=180

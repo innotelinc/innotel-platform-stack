@@ -221,6 +221,7 @@ def check(rows: list[Row], resolver=resolve, control: str = CONTROL) -> tuple[in
 
     findings: list[dict] = []
     seen: set[str] = set()
+    pending: list[tuple[int, str]] = []
     for row in rows:
         if not row.enabled:
             continue
@@ -237,11 +238,23 @@ def check(rows: list[Row], resolver=resolve, control: str = CONTROL) -> tuple[in
                 findings.append({"check": "wildcard", "level": "note", "kind": row.kind,
                                  "id": row.id, "domain": name, "addresses": [], "ok": True})
                 continue
-            addresses = resolver(name)
-            findings.append({"check": "name",
-                             "level": "ok" if addresses else "fail",
-                             "kind": row.kind, "id": row.id, "domain": name,
-                             "addresses": addresses, "ok": bool(addresses)})
+            findings.append({"check": "name", "level": "ok", "kind": row.kind,
+                             "id": row.id, "domain": name, "addresses": [], "ok": True})
+            pending.append((len(findings) - 1, name))
+
+    if pending:
+        # Hundreds of names resolved one after another made this check the slowest
+        # one in the suite and eventually left the timer's oneshot hanging. Resolve
+        # with a bounded pool while keeping findings in row order.
+        from concurrent.futures import ThreadPoolExecutor
+        workers = min(16, len(pending))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            resolved = list(pool.map(lambda item: resolver(item[1]), pending))
+        for (index, _name), addresses in zip(pending, resolved):
+            finding = findings[index]
+            finding["addresses"] = addresses
+            finding["ok"] = bool(addresses)
+            finding["level"] = "ok" if addresses else "fail"
 
     failed = any(finding["level"] == "fail" for finding in findings)
     return (1 if failed else 0), findings

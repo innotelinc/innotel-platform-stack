@@ -25,8 +25,16 @@ x-logging-default: &logging-default
 
 services:
   cerulean:   # from cerulean
+    init: true
     build: ../../1-primary/cerulean
     container_name: cerulean
+    # The app answers on 3003 inside the container (3000 is exposed but refuses).
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3003/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     restart: unless-stopped
     mem_limit: 768m
     memswap_limit: 768m
@@ -69,8 +77,13 @@ services:
   # Port 53 is published so the LAN can use this host as DNS; 67/udp for DHCP.
 
   cerulean-technitium:   # from cerulean (profiles: "technitium")
+    init: true
     image: technitium/dns-server:latest
     container_name: cerulean-technitium
+    # Capped 2026-10-24: no ceiling of its own inside a 4 GiB container.
+    mem_limit: 384m
+    memswap_limit: 384m
+    cpus: 0.25
     profiles: ["technitium"]
     restart: unless-stopped
     # Host networking: Technitium binds :53 (DNS), :67 (DHCP broadcasts), and
@@ -87,7 +100,9 @@ services:
     #   TECHNITIUM_DHCP_PORT are retained only for documentation.
     environment:
       DNS_SERVER_DOMAIN: ${TECHNITIUM_DOMAIN:-${CERULEAN_SERVER_ID:-cerulean}.lab.innotel.us}
-      DNS_SERVER_ADMIN_PASSWORD: ${TECHNITIUM_ADMIN_PASSWORD:-${TECHNITIUM_PASSWORD:-}}
+      # DNS_SERVER_ADMIN_PASSWORD is deliberately not injected: Technitium only applies
+      # it on first init, so a recreate carrying a stale value risks resetting the
+      # admin login. The live value is in cerulean-vault (cerulean/technitium).
       DNS_SERVER_PREFER_IPV6: "${DNS_SERVER_PREFER_IPV6:-false}"
       DNS_SERVER_WEB_SERVICE_HTTP_PORT: "5380"
       # The web console is the DNS/DHCP admin plane, so it must not answer on
@@ -130,6 +145,7 @@ services:
   # the path, because the console's own login is unreachable off this host.
 
   cerulean-technitium-sso:   # from cerulean (profiles: "technitium")
+    init: true
     image: quay.io/oauth2-proxy/oauth2-proxy:v7.8.2
     container_name: cerulean-technitium-sso
     profiles: ["technitium"]
@@ -143,11 +159,11 @@ services:
       # with `oidc: id token issued by a different provider` -> HTTP 500 on
       # /oauth2/callback (reproduced on v7.8.2).
       OAUTH2_PROXY_SKIP_OIDC_DISCOVERY: "true"
-      OAUTH2_PROXY_OIDC_ISSUER_URL: ${SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/${SSO_APP_SLUG:-innotel-app-gateway}/
-      OAUTH2_PROXY_LOGIN_URL: ${SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/authorize/
-      OAUTH2_PROXY_REDEEM_URL: ${SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/token/
-      OAUTH2_PROXY_PROFILE_URL: ${SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/userinfo/
-      OAUTH2_PROXY_OIDC_JWKS_URL: ${SSO_AUTHENTIK_BASE:-https://auth.cerulean.innotel.us}/application/o/${SSO_APP_SLUG:-innotel-app-gateway}/jwks/
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/${SSO_APP_SLUG:-innotel-app-gateway}/
+      OAUTH2_PROXY_LOGIN_URL: ${SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/authorize/
+      OAUTH2_PROXY_REDEEM_URL: ${SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/token/
+      OAUTH2_PROXY_PROFILE_URL: ${SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/userinfo/
+      OAUTH2_PROXY_OIDC_JWKS_URL: ${SSO_AUTHENTIK_BASE:-https://auth.innotel.us}/application/o/${SSO_APP_SLUG:-innotel-app-gateway}/jwks/
       OAUTH2_PROXY_CLIENT_ID: ${SSO_CLIENT_ID:-innotel-app-gateway}
       OAUTH2_PROXY_CLIENT_SECRET: ${SSO_CLIENT_SECRET:-}
       OAUTH2_PROXY_COOKIE_SECRET: ${SSO_COOKIE_SECRET:-}
@@ -193,11 +209,16 @@ services:
     # edge (its own compose), and this gateway may reach it over the LAN via
     # SSO_SESSION_REDIS_URL instead of a project-local service name.
 
-  # ── Authentik (OPT-IN: docker compose --profile authentik up -d) ────────
+  # ── Authentik (OPT-IN: ./scripts/authentik-up.sh) ────────────────
 
   cerulean-authentik-server:   # from cerulean (profiles: "authentik")
-    mem_limit: 1500m
-    memswap_limit: 1500m
+    init: true
+    # 1.5g since 2026-11-18: at 1g the provider sat at 674 MiB (66%) and every sign-in in
+    # the estate depends on it. The float was 332 MiB, which is one migration away from an
+    # OOM that reads as "SSO is broken" everywhere at once.
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    cpus: 0.75
     image: ghcr.io/goauthentik/server:${AUTHENTIK_IMAGE_TAG:-2026.11.0}
     container_name: cerulean-authentik-server
     profiles: ["authentik"]
@@ -206,6 +227,11 @@ services:
     environment:
       AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-}
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      # One session cookie for every name this instance answers on
+      # (auth.cerulean, auth.capstone, auth.innotel, auth.zeus,
+      # auth.monarch). Host-only is the default, which is a separate
+      # login per name; the domain is the estate parent.
+      AUTHENTIK_COOKIE_DOMAIN: ${AUTHENTIK_COOKIE_DOMAIN:-.innotel.us}
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_POSTGRESQL__USER: authentik
@@ -214,6 +240,15 @@ services:
       AUTHENTIK_REDIS__CACHE_TIMEOUT_OVERRIDES__default: "86400"
       AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN:-}
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:-}
+      AUTHENTIK_EMAIL__HOST: mail.innotel.us
+      AUTHENTIK_EMAIL__PORT: "587"
+      AUTHENTIK_EMAIL__USE_TLS: "true"
+      AUTHENTIK_EMAIL__USE_SSL: "false"
+      AUTHENTIK_EMAIL__TIMEOUT: "10"
+      AUTHENTIK_EMAIL__FROM: "AthenIQ Identity <admin@innotel.us>"
+      AUTHENTIK_EMAIL__USERNAME: admin@innotel.us
+      # The password comes from the mounted config.yml (see secrets/authentik-email.yml),
+      # not from here: an env var is what `docker inspect` prints.
       AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL:-admin@cerulean.innotel.us}
     ports:
       - "9000:9000"
@@ -221,6 +256,19 @@ services:
     volumes:
       - ../../1-primary/cerulean/data/authentik/media:/media
       - ../../1-primary/cerulean/data/authentik/custom-templates:/templates
+      # Not `- ./secrets/...:/etc/...:ro`: a short bind mount creates a directory
+      # when the source is missing, and authentik then reads a directory as its
+      # config. `create_host_path: false` makes Docker refuse instead, so the
+      # profile stops on "bind source path does not exist" and never starts.
+      # Start it with ./scripts/authentik-up.sh, which prints the fix when the
+      # file is missing:
+      #   cp secrets/authentik-email.yml.example secrets/authentik-email.yml
+      - type: bind
+        source: ../../1-primary/cerulean/secrets/authentik-email.yml
+        target: /etc/authentik/config.yml
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       authentik-postgres:
         condition: service_healthy
@@ -229,14 +277,24 @@ services:
 
 
   cerulean-authentik-worker:   # from cerulean (profiles: "authentik")
+    init: true
     image: ghcr.io/goauthentik/server:${AUTHENTIK_IMAGE_TAG:-2026.11.0}
     container_name: cerulean-authentik-worker
+    # Capped 2026-10-24: no ceiling of its own inside a 4 GiB container.
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 0.5
     profiles: ["authentik"]
     restart: unless-stopped
     command: worker
     environment:
       AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-}
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      # One session cookie for every name this instance answers on
+      # (auth.cerulean, auth.capstone, auth.innotel, auth.zeus,
+      # auth.monarch). Host-only is the default, which is a separate
+      # login per name; the domain is the estate parent.
+      AUTHENTIK_COOKIE_DOMAIN: ${AUTHENTIK_COOKIE_DOMAIN:-.innotel.us}
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_POSTGRESQL__USER: authentik
@@ -244,6 +302,15 @@ services:
       AUTHENTIK_REDIS__HOST: authentik-redis
       AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN:-}
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:-}
+      AUTHENTIK_EMAIL__HOST: mail.innotel.us
+      AUTHENTIK_EMAIL__PORT: "587"
+      AUTHENTIK_EMAIL__USE_TLS: "true"
+      AUTHENTIK_EMAIL__USE_SSL: "false"
+      AUTHENTIK_EMAIL__TIMEOUT: "10"
+      AUTHENTIK_EMAIL__FROM: "AthenIQ Identity <admin@innotel.us>"
+      AUTHENTIK_EMAIL__USERNAME: admin@innotel.us
+      # The password comes from the mounted config.yml (see secrets/authentik-email.yml),
+      # not from here: an env var is what `docker inspect` prints.
       AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL:-admin@cerulean.innotel.us}
     volumes:
       - ../../1-primary/cerulean/data/authentik/media:/media
@@ -256,8 +323,13 @@ services:
 
 
   authentik-postgres:   # from cerulean (profiles: "authentik")
+    init: true
     image: docker.io/library/postgres:16-alpine
     container_name: cerulean-authentik-postgres
+    # Capped 2026-10-24: no ceiling of its own inside a 4 GiB container.
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 0.5
     profiles: ["authentik"]
     restart: unless-stopped
     environment:
@@ -274,6 +346,7 @@ services:
 
 
   cerulean-authentik-redis:   # from cerulean (profiles: "authentik")
+    init: true
     image: docker.io/library/redis:alpine
     container_name: cerulean-authentik-redis
     profiles: ["authentik"]
@@ -287,6 +360,7 @@ services:
   # ── HashiCorp Vault (OPT-IN: docker compose --profile vault up -d) ───────
 
   vault:   # from cerulean (profiles: "vault")
+    init: true
     mem_limit: 512m
     memswap_limit: 512m
     image: hashicorp/vault:${VAULT_IMAGE_TAG:-1.17}
@@ -312,7 +386,7 @@ services:
       # checkout with no Authentik application still comes up.
       VAULT_OIDC_CLIENT_ID: ${VAULT_OIDC_CLIENT_ID:-vault}
       VAULT_OIDC_CLIENT_SECRET: ${VAULT_OIDC_CLIENT_SECRET:-}
-      VAULT_OIDC_DISCOVERY_URL: ${VAULT_OIDC_DISCOVERY_URL:-https://auth.cerulean.innotel.us/application/o/vault/}
+      VAULT_OIDC_DISCOVERY_URL: ${VAULT_OIDC_DISCOVERY_URL:-https://auth.innotel.us/application/o/vault/}
       VAULT_OIDC_GROUP: ${VAULT_OIDC_GROUP:-cerulean-platform}
       VAULT_OIDC_REDIRECT: ${VAULT_OIDC_REDIRECT:-https://secrets.cerulean.innotel.us/ui/vault/auth/oidc/oidc/callback}
     volumes:
@@ -327,7 +401,18 @@ services:
       - ../../1-primary/cerulean/data/vault/token:/vault/token
       - ../../1-primary/cerulean/scripts/vault-entrypoint.sh:/vault/bootstrap/entrypoint.sh:ro
     ports:
-      - "8200:8200"
+      # Loopback only. The UI and the API are served over HTTPS by the edge proxy at
+      # https://secrets.cerulean.innotel.us; publishing this on 0.0.0.0 also served the
+      # Vault UI over plain http on the LAN, which is how the OIDC login ended up
+      # asking for an http callback (see docs/roadmaps/cerulean-vault.md).
+      - "127.0.0.1:8200:8200"
+      # The edge proxy is a container on this same docker host, so it reaches the
+      # UI through the bridge gateway - the shape `omniroute` publishes
+      # (`172.17.0.1:20128`). The LAN address stays unpublished: plain http on
+      # `192.168.1.71:8200` served the whole UI to the network (2026-11-20), and a
+      # loopback-only bind left the public door answering 502 - nginx rewrote /ui/
+      # itself, so that 302 was never proof Vault had been reached.
+      - "172.17.0.1:8200:8200"
     healthcheck:
       # `vault status` exits 2 while sealed/uninitialised, so this only turns
       # healthy once the bootstrap has unsealed and provisioned the store.

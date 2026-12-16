@@ -1,0 +1,13 @@
+[Unit]
+Description=Run the estate self-healing watchdog every five minutes
+Documentation=file:///opt/innotel/docs/estate-autoheal.md
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=300
+AccuracySec=15s
+Persistent=true
+Unit=estate-watchdog.service
+
+[Install]
+WantedBy=timers.target

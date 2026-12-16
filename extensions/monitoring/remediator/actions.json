@@ -7,41 +7,50 @@
   "alerts": {
     "EstateCheckAbsent": {
       "fix": [
-        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl start estate-checks.service; systemctl restart estate-checks.timer'"
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'python3 /opt/innotel/estate-autoheal.py --apply --heal-check \"{check}\" --alertname EstateCheckAbsent --timeout 600'"
       ],
-      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl is-active estate-checks.timer'",
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'python3 /opt/innotel/estate-autoheal.py --verify-check \"{check}\"'",
+      "timeout": 600,
       "silence": "30m"
     },
     "EstateCheckNotRunning": {
       "fix": [
-        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl start estate-checks.service; systemctl restart estate-checks.timer'"
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'python3 /opt/innotel/estate-autoheal.py --apply --heal-check \"{check}\" --alertname EstateCheckNotRunning --timeout 600'"
       ],
-      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl is-active estate-checks.timer'",
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'python3 /opt/innotel/estate-autoheal.py --verify-check \"{check}\"'",
+      "timeout": 600,
       "silence": "30m"
     },
     "EstateCheckStale": {
       "fix": [
-        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl start estate-checks.service; systemctl restart estate-checks.timer'"
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'python3 /opt/innotel/estate-autoheal.py --apply --heal-check \"{check}\" --alertname EstateCheckStale --timeout 600'"
       ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'python3 /opt/innotel/estate-autoheal.py --verify-check \"{check}\"'",
+      "timeout": 600,
       "silence": "30m"
     },
     "EstateCheckCouldNotRun": {
       "fix": [
-        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl start estate-checks.service; systemctl restart estate-checks.timer'"
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'python3 /opt/innotel/estate-autoheal.py --apply --heal-check \"{check}\" --alertname EstateCheckCouldNotRun --timeout 600'"
       ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'python3 /opt/innotel/estate-autoheal.py --verify-check \"{check}\"'",
+      "timeout": 600,
       "silence": "30m"
     },
     "EstateCheckNotPinned": {
       "fix": [
-        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl start estate-checks.service'"
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'python3 /opt/innotel/estate-autoheal.py --apply --heal-check \"{check}\" --alertname EstateCheckNotPinned --timeout 600'"
       ],
-      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl is-active estate-checks.timer'",
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'python3 /opt/innotel/estate-autoheal.py --verify-check \"{check}\"'",
+      "timeout": 600,
       "silence": "1h"
     },
     "EstateCheckFailing": {
       "fix": [
-        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'systemctl start estate-checks.service'"
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'python3 /opt/innotel/estate-autoheal.py --apply --heal-check \"{check}\" --alertname EstateCheckFailing --timeout 600'"
       ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@{instance_host} 'python3 /opt/innotel/estate-autoheal.py --verify-check \"{check}\"'",
+      "timeout": 600,
       "silence": "30m"
     },
     "ApiUnavailable": {
@@ -55,6 +64,7 @@
       "fix": [
         "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker restart signara-api-1'"
       ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker inspect -f \"{{.State.Running}}\" signara-api-1 | grep -q true'",
       "silence": "20m"
     },
     "SignaraDnsProbeUnavailable": {
@@ -68,12 +78,14 @@
       "fix": [
         "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker restart signara-backup-1'"
       ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker inspect -f \"{{.State.Running}}\" signara-backup-1 | grep -q true'",
       "silence": "2h"
     },
     "BackupStale": {
       "fix": [
         "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker restart signara-backup-1'"
       ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.55 'incus exec signara -- docker inspect -f \"{{.State.Running}}\" signara-backup-1 | grep -q true'",
       "silence": "2h"
     },
     "EstateMediaAppSolverKillingItself": {
@@ -87,6 +99,7 @@
       "fix": [
         "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.56 'docker restart {service}'"
       ],
+      "verify": "ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=8 root@192.168.1.56 'docker inspect -f \"{{.State.Running}}\" {service} | grep -q true'",
       "silence": "30m"
     }
   }

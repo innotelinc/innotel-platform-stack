@@ -2,18 +2,22 @@
   "_comment": [
     "The remedies estate-autoheal.py is allowed to apply, and nothing else.",
     "Each rule: when (labels to match, empty list = any) + action (one of kinds:",
-    "run-check, systemctl, docker-restart, probe, none). A `{check}` placeholder is",
+    "run-check, repair, systemctl, docker-restart, probe, none). A `{check}` placeholder is",
     "filled from the alert's check label, resolved through check_aliases.",
-    "limits is the allowlist itself: a unit, container or probe prefix that is not",
-    "listed here is refused by the script before it can reach a shell."
+    "limits is the allowlist itself: a unit, container, repair handler, check flag or probe",
+    "prefix that is not listed here is refused by the script before it can reach a shell."
   ],
   "version": 1,
   "limits": {
-    "max_actions_per_run": 5,
-    "cooldown_minutes": 30,
+    "max_actions_per_run": 20,
+    "cooldown_minutes": 5,
     "allowed_units": [
       "estate-checks.service",
-      "estate-checks.timer"
+      "estate-checks.timer",
+      "estate-autoheal.service",
+      "estate-autoheal.timer",
+      "estate-watchdog.service",
+      "estate-watchdog.timer"
     ],
     "allowed_containers": [
       "gateway-sso",
@@ -25,6 +29,16 @@
       "https://gateway.telno.services/",
       "https://auth.innotel.us/",
       "https://system.console.telno.services/"
+    ],
+    "allowed_check_flags": [
+      "--apply",
+      "--apply-redirects"
+    ],
+    "allowed_repairs": [
+      "edge_vhost_targets",
+      "installed_checks",
+      "unit_drift",
+      "group_compose_freshness"
     ]
   },
   "check_aliases": {
@@ -43,26 +57,72 @@
     "pbx_sso": "pbx_sso",
     "pbx_moh": "pbx_moh",
     "console_ami": "console_ami",
-    "mail_identities": "mail_identities"
+    "mail_identities": "mail_identities",
+    "npm_vhost_dns": "npm_vhost_dns"
   },
   "rules": [
     {
-      "id": "watchdog-restart",
-      "why": "A stale or missing check is the watcher failing, not the estate; one suite run republishes every textfile.",
+      "id": "edge-vhost-pins-repair",
+      "why": "Pinned vhost rows lagging the pins are repaired through NPM's API, then the check is rerun to prove it.",
       "when": {
-        "alertname": [
-          "EstateCheckStale",
-          "EstateCheckNotRunning",
-          "EstateCheckCouldNotRun"
-        ]
+        "alertname": ["EstateCheckFailing", "EstateCheckNotPinned"],
+        "check": ["edge_vhost_pins"]
       },
-      "action": { "kind": "systemctl", "unit": "estate-checks.service", "op": "start" }
+      "action": {
+        "kind": "run-check",
+        "check": "{check}",
+        "extra_args": ["--apply", "--apply-redirects"]
+      }
+    },
+    {
+      "id": "edge-vhost-targets-repair",
+      "why": "Generated vhost files that drift from their declaration are rewritten by the check's own --apply, then verified.",
+      "when": {
+        "alertname": ["EstateCheckFailing"],
+        "check": ["edge_vhost_targets"]
+      },
+      "action": { "kind": "repair", "check": "edge_vhost_targets" }
+    },
+    {
+      "id": "installed-checks-repair",
+      "why": "Installed checks behind origin/main are resynced from the repository, then verified.",
+      "when": {
+        "alertname": ["EstateCheckFailing"],
+        "check": ["installed_checks"]
+      },
+      "action": { "kind": "repair", "check": "installed_checks" }
+    },
+    {
+      "id": "unit-drift-repair",
+      "why": "Drifted units on the hosts are rewritten from origin/main and systemd is reloaded, then verified.",
+      "when": {
+        "alertname": ["EstateCheckFailing"],
+        "check": ["unit_drift"]
+      },
+      "action": { "kind": "repair", "check": "unit_drift" }
+    },
+    {
+      "id": "group-compose-repair",
+      "why": "Generated group composes behind the member repos are regenerated, committed and pushed, then verified.",
+      "when": {
+        "alertname": ["EstateCheckFailing"],
+        "check": ["group_compose_freshness"]
+      },
+      "action": { "kind": "repair", "check": "group_compose_freshness" }
     },
     {
       "id": "watchdog-timer",
-      "why": "A stale check whose timer is absent needs the timer, not another run.",
-      "when": { "alertname": ["EstateCheckNotRunning"] },
-      "action": { "kind": "systemctl", "unit": "estate-checks.timer", "op": "start" }
+      "why": "A missing or stopped check timer needs the timer enabled and started, not another pass of the old suite.",
+      "when": { "alertname": ["EstateCheckNotRunning", "EstateCheckAbsent"] },
+      "action": { "kind": "systemctl", "unit": "estate-checks.timer", "op": "start", "verify_active": true }
+    },
+    {
+      "id": "refresh-check",
+      "why": "A stale or interrupted check is answered by running that one check again, which republishes its textfile.",
+      "when": {
+        "alertname": ["EstateCheckStale", "EstateCheckCouldNotRun"]
+      },
+      "action": { "kind": "run-check", "check": "{check}" }
     },
     {
       "id": "read-the-finding",

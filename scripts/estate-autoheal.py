@@ -12,9 +12,9 @@ command away — the check itself. So the first half of this script is a runner:
 read the alert, find the check's own `ExecStart=` line, run it, keep what it said.
 
 The second half is the part that has to be boring to be trusted: a remedy exists
-only if `estate-autoheal-rules.json` names it, only the five kinds in `KINDS` can
-be expressed, and the units and containers it may touch are listed in the rules
-file's `limits`. A remedy that is not in that file cannot be run by this script,
+only if `estate-autoheal-rules.json` names it, only the kinds in `KINDS` can be
+expressed, and the units, checks, repair handlers and containers it may touch are
+listed in the rules file's `limits`. A remedy that is not in that file cannot be run by this script,
 by a typo, or by a model — which is the point.
 
 WHAT IT IS NOT
@@ -63,6 +63,8 @@ DEFAULT_ALERTMANAGER = "http://192.168.1.44:9093"
 DEFAULT_RULES = "/etc/innotel/estate-autoheal-rules.json"
 DEFAULT_UNIT = "/etc/systemd/system/estate-checks.service"
 DEFAULT_CHECKS_DIR = "/opt/innotel/estate-checks"
+DEFAULT_REPAIR = "/opt/innotel/estate-repair.py"
+DEFAULT_REPO = "/usr/src/projects/complete/ips"
 DEFAULT_STATE_DIR = "/var/lib/estate-autoheal"
 DEFAULT_LOG = "/var/log/estate-autoheal.log"
 NTFY_ENV_FILE = "/etc/innotel/ntfy.env"
@@ -70,7 +72,7 @@ TEXTFILE_DIR = os.environ.get("TEXTFILE_DIR") or "/var/lib/node_exporter/textfil
 
 # The whole vocabulary of remedies. Anything a rule or a model asks for that is
 # not one of these is refused before it can reach a shell.
-KINDS = ("run-check", "systemctl", "docker-restart", "probe", "none")
+KINDS = ("run-check", "repair", "systemctl", "docker-restart", "probe", "none")
 SYSTEMCTL_OPS = ("start", "restart", "is-active")
 
 # A oneshot that already ran this recently has nothing to add: starting it again
@@ -213,8 +215,22 @@ def guard(action: dict, limits: dict) -> str | None:
         prefixes = tuple(limits.get("allowed_probe_prefixes") or [])
         if not prefixes or not str(action.get("url", "")).startswith(prefixes):
             return f"probe {action.get('url')!r} is outside limits.allowed_probe_prefixes"
-    if kind == "run-check" and not action.get("check"):
-        return "run-check names no check"
+    if kind == "run-check":
+        if not action.get("check"):
+            return "run-check names no check"
+        extra = action.get("extra_args")
+        if extra is not None:
+            if not isinstance(extra, list) or not all(isinstance(arg, str) for arg in extra):
+                return "run-check extra_args must be a list of strings"
+            allowed_flags = set(limits.get("allowed_check_flags") or [])
+            for arg in extra:
+                if arg not in allowed_flags:
+                    return f"run-check argument {arg!r} is not in limits.allowed_check_flags"
+    if kind == "repair":
+        if not action.get("check"):
+            return "repair names no check"
+        if action.get("check") not in (limits.get("allowed_repairs") or []):
+            return f"repair {action.get('check')!r} is not in limits.allowed_repairs"
     return None
 
 
@@ -312,8 +328,9 @@ def execute(action: dict, found, options) -> tuple[bool, str]:
     if kind == "run-check":
         if not found:
             return "broken", f"no check script for {action.get('check')!r} in {options.unit}"
-        code, text = run(found[1], options.timeout)
-        count, notes = published(found[1])
+        argv = list(found[1]) + list(action.get("extra_args") or [])
+        code, text = run(argv, options.timeout)
+        count, notes = published(argv)
         if code == 2:
             return "broken", f"could not run the check: {text[:200]}"
         if count is None:
@@ -322,16 +339,56 @@ def execute(action: dict, found, options) -> tuple[bool, str]:
             return "fixed", "0 findings published"
         said = " | ".join(notes) or "the check published no note to name them"
         return "broken", f"{count} finding(s) published: {said}"
+    if kind == "repair":
+        if not found:
+            return "broken", f"no check script for {action.get('check')!r} in {options.unit}"
+        code, text = run(
+            [sys.executable, options.repair_script, "--check", action["check"], "--repo", options.repo],
+            options.timeout,
+        )
+        if code != 0:
+            detail = " | ".join(findings(text)) or text[-300:]
+            return "broken", f"repair {action['check']} exited {code}: {detail}"
+        # The repair helper changes the estate; the check's own textfile is the
+        # verdict, never the helper's exit code alone.
+        code, text = run(found[1], options.timeout)
+        count, notes = published(found[1])
+        if code == 2:
+            return "broken", f"repair ran, but the check could not run: {text[:200]}"
+        if count is None:
+            return "observed", "repair ran, but the check published no count: " + " | ".join(findings(text))
+        if count == 0:
+            return "fixed", f"repair {action['check']} ran; 0 findings published"
+        said = " | ".join(notes) or "the check published no note to name them"
+        return "broken", f"repair {action['check']} ran; still {count} finding(s): {said}"
     if kind == "systemctl":
         if action["op"] == "start":
             why = recently_ran(action["unit"], FRESH_RUN_SECONDS, options.timeout)
             if why:
                 return "observed", f"systemctl start {action['unit']} skipped: {why}"
         code, _ = run(["systemctl", action["op"], action["unit"]], options.timeout)
-        return ("fixed" if code == 0 else "broken"), f"systemctl {action['op']} {action['unit']} -> {code}"
+        if code != 0:
+            return "broken", f"systemctl {action['op']} {action['unit']} -> {code}"
+        if action.get("verify_active"):
+            active_code, active_text = run(["systemctl", "is-active", action["unit"]], options.timeout)
+            if active_code != 0:
+                return "broken", f"systemctl {action['op']} {action['unit']} -> 0, but is-active -> {active_code} ({active_text[:120]})"
+            return "fixed", f"systemctl {action['op']} {action['unit']} -> 0; active"
+        return "fixed", f"systemctl {action['op']} {action['unit']} -> 0"
     if kind == "docker-restart":
         code, _ = run(["docker", "restart", action["container"]], options.timeout)
-        return ("fixed" if code == 0 else "broken"), f"docker restart {action['container']} -> {code}"
+        if code != 0:
+            return "broken", f"docker restart {action['container']} -> {code}"
+        if action.get("verify_running"):
+            time.sleep(1)
+            verify_code, verify_text = run(
+                ["docker", "inspect", "-f", "{{.State.Running}}", action["container"]],
+                options.timeout,
+            )
+            if verify_code != 0 or verify_text.strip() != "true":
+                return "broken", f"docker restart {action['container']} -> 0, but not running: {verify_text[:120]}"
+            return "fixed", f"docker restart {action['container']} -> 0; running"
+        return "fixed", f"docker restart {action['container']} -> 0"
     if kind == "probe":
         healthy, detail = probe(action["url"], action.get("expect") or [200], options.timeout)
         return ("fixed" if healthy else "broken"), detail
@@ -440,6 +497,109 @@ def save_state(path: str, state: dict) -> None:
         log(f"heal: cannot write {path}: {exc}")
 
 
+def ensure_check_timers(options) -> None:
+    """Make sure the scheduled check/heal timers really are active."""
+    for unit in ("estate-checks.timer", "estate-autoheal.timer"):
+        code, _ = run(["systemctl", "is-active", unit], options.timeout)
+        if code == 0:
+            continue
+        run(["systemctl", "reset-failed", unit], options.timeout)
+        code, text = run(["systemctl", "enable", "--now", unit], options.timeout)
+        log(f"heal: ensure {unit}: enable --now -> {code}" + (f" ({text[:160]})" if text else ""), options.log)
+
+
+def verify_check(options, index: dict[str, list[str]], aliases: dict[str, str]) -> int:
+    """Exit 0 only when the check's textfile currently publishes zero failures."""
+    slug = aliases.get(options.verify_check, options.verify_check)
+    argv = index.get(slug)
+    if not argv:
+        print(f"verify-check: {options.verify_check!r} is not in {options.unit}")
+        return 2
+    count, notes = published(argv)
+    if count is None:
+        print(f"verify-check: {slug}: no textfile count at its --prom path")
+        return 1
+    if count == 0:
+        print(f"verify-check: {slug}: 0 findings")
+        return 0
+    print(f"verify-check: {slug}: {count} finding(s): {' | '.join(notes)}")
+    return 1
+
+
+def heal_check(options, rules: dict, index: dict[str, list[str]], aliases: dict[str, str],
+               attempts: dict, state: dict) -> int:
+    """Repair one named check now, bypassing cooldown and the per-run budget.
+
+    This is the path the remediator uses: it names the check from the alert,
+    applies the first matching allowed rule, then verifies the check's own
+    textfile. Exit 0 means the textfile says 0 findings.
+    """
+    slug = aliases.get(options.heal_check, options.heal_check)
+    argv = index.get(slug)
+    if not argv:
+        log(f"heal: check {options.heal_check!r} is not in {options.unit}", options.log)
+        return 2
+    found = (slug, argv)
+    if options.alertname in ("EstateCheckNotRunning", "EstateCheckAbsent"):
+        ensure_check_timers(options)
+    alert = {
+        "labels": {"alertname": options.alertname, "check": slug, "instance": "local"},
+        "fingerprint": f"targeted:{slug}:{options.alertname}",
+        "status": {"state": "active"},
+    }
+    limits = rules.get("limits") or {}
+    action = None
+    rule_id = ""
+    for rule in rules["rules"]:
+        if not matches(rule, alert):
+            continue
+        candidate = {
+            k: (fill(v, alert, slug) if isinstance(v, str) else v)
+            for k, v in (rule.get("action") or {}).items()
+        }
+        refusal = guard(candidate, limits)
+        if refusal:
+            log(f"heal: {options.alertname} {slug}: '{rule.get('id')}' refused — {refusal}", options.log)
+            continue
+        if candidate.get("kind") == "none":
+            log(f"heal: {options.alertname} {slug}: needs a person — {candidate.get('why') or rule.get('why')}", options.log)
+            return 1
+        action = candidate
+        rule_id = str(rule.get("id") or "")
+        break
+    if action is None:
+        log(f"heal: {options.alertname} {slug}: no allowed rule matched", options.log)
+        return 1
+    if not options.apply:
+        log(f"heal: would run {action} for {options.alertname} {slug} (dry run; --apply to act)", options.log)
+        return 0
+    key = f"{rule_id}:{alert['fingerprint']}"
+    attempts[key] = int(time.time())
+    save_state(options.state, state)
+    verdict, detail = execute(action, found, options)
+    log(f"heal: {options.alertname} {slug}: {detail}", options.log)
+
+    if action["kind"] not in ("run-check", "repair"):
+        code, text = run(argv, options.timeout)
+        if code == 2:
+            log(f"heal: {options.alertname} {slug}: check could not run after action: {text[:200]}", options.log)
+            return 1
+    count, notes = published(argv)
+    if count == 0:
+        log(f"heal: {options.alertname} {slug}: verified 0 findings", options.log)
+        if options.notify:
+            notify(f"estate autoheal: {slug} fixed", f"{options.alertname} healed and verified")
+        return 0
+    if count is None:
+        log(f"heal: {options.alertname} {slug}: check published no count; not verified", options.log)
+        return 1
+    said = " | ".join(notes) or "the check published no note to name them"
+    log(f"heal: {options.alertname} {slug}: still {count} finding(s): {said}", options.log)
+    if options.notify:
+        notify(f"estate autoheal: {slug} still broken", f"{count} finding(s) remain")
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--alertmanager", default=os.environ.get("ALERTMANAGER_URL", DEFAULT_ALERTMANAGER))
@@ -451,8 +611,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true", help="run the remedies instead of printing them")
     parser.add_argument("--ai", action="store_true", help="ask OmniRoute for a proposal as well")
     parser.add_argument("--ai-apply", action="store_true", help="also run an allowed AI proposal")
-    parser.add_argument("--timeout", type=int, default=120, help="seconds one remedy may take")
+    parser.add_argument("--timeout", type=int, default=180, help="seconds one remedy may take")
     parser.add_argument("--notify", action="store_true", help="publish the verdict to ntfy")
+    parser.add_argument("--heal-check", metavar="CHECK", help="repair one check now, bypassing cooldown and budget")
+    parser.add_argument("--alertname", default="EstateCheckFailing", help="alert name for --heal-check")
+    parser.add_argument("--verify-check", metavar="CHECK", help="exit 0 only when CHECK's textfile publishes 0 findings")
+    parser.add_argument("--repair-script", default=os.environ.get("AUTOHEAL_REPAIR", DEFAULT_REPAIR))
+    parser.add_argument("--repo", default=os.environ.get("AUTOHEAL_REPO", DEFAULT_REPO))
     options = parser.parse_args(argv)
 
     rules = load_rules(options.rules)
@@ -465,6 +630,11 @@ def main(argv: list[str] | None = None) -> int:
     state = load_state(options.state)
     attempts = state["attempts"]
     now = int(time.time())
+
+    if options.verify_check:
+        return verify_check(options, index, aliases)
+    if options.heal_check:
+        return heal_check(options, rules, index, aliases, attempts, state)
 
     alerts = active(fetch_alerts(options.alertmanager))
     log(
